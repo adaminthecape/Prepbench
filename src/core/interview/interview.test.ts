@@ -1,0 +1,305 @@
+import { describe, expect, it } from 'vitest';
+import type { DirEntry, FileSystemInterface } from '../ports.js';
+import type { ChatMessage } from '../llm/openai.js';
+import type { ChatOptions, ChatResult } from '../service/app-service.js';
+import type { ToolContext } from '../llm/tools/index.js';
+import {
+	BUILTIN_INTERVIEW_TEMPLATES,
+	formatSessionMarkdown,
+	InterviewService,
+	InterviewStore,
+	type InterviewAppHost,
+	type InterviewToolContext,
+} from './index.js';
+
+function createMemoryFs(): FileSystemInterface {
+	const files = new Map<string, string>();
+	const dirs = new Set<string>();
+
+	const normalize = (k: string) => k.replace(/^\/+|\/+$/g, '');
+
+	return {
+		async readText(key) {
+			const val = files.get(normalize(key));
+			if (val === undefined) throw new Error(`Missing file: ${key}`);
+			return val;
+		},
+		async readTextIfExists(key) {
+			return files.get(normalize(key)) ?? null;
+		},
+		async writeText(key, content) {
+			files.set(normalize(key), content);
+		},
+		async createTextIfMissing(key, content) {
+			const norm = normalize(key);
+			if (files.has(norm)) return false;
+			files.set(norm, content);
+			return true;
+		},
+		async appendText(key, content) {
+			const norm = normalize(key);
+			files.set(norm, (files.get(norm) ?? '') + content);
+		},
+		async listDirectory(key) {
+			const prefix = normalize(key);
+			const entries: DirEntry[] = [];
+			const seen = new Set<string>();
+			for (const fileKey of files.keys()) {
+				const rel = prefix ? (fileKey.startsWith(`${prefix}/`) ? fileKey.slice(prefix.length + 1) : null) : fileKey;
+				if (!rel) continue;
+				const slash = rel.indexOf('/');
+				const name = slash === -1 ? rel : rel.slice(0, slash);
+				if (seen.has(name)) continue;
+				seen.add(name);
+				entries.push({ name, isFile: slash === -1, isDirectory: slash !== -1 });
+			}
+			return entries;
+		},
+		async ensureDirectory(key) {
+			dirs.add(normalize(key));
+		},
+		async createDirectoryIfMissing(key) {
+			const norm = normalize(key);
+			if (dirs.has(norm)) return false;
+			dirs.add(norm);
+			return true;
+		},
+		async fileExists(key) {
+			return files.has(normalize(key));
+		},
+		async moveFile(fromKey, toKey) {
+			const from = normalize(fromKey);
+			const to = normalize(toKey);
+			const val = files.get(from);
+			if (val === undefined) throw new Error(`Missing file: ${fromKey}`);
+			files.set(to, val);
+			files.delete(from);
+		},
+		async removePath(key) {
+			const norm = normalize(key);
+			files.delete(norm);
+			for (const f of [...files.keys()]) {
+				if (f.startsWith(`${norm}/`)) files.delete(f);
+			}
+		},
+	};
+}
+
+describe('InterviewStore', () => {
+	it('lists built-in templates and protects them from overwrite/delete', async () => {
+		const fs = createMemoryFs();
+		const store = new InterviewStore(fs);
+
+		const templates = await store.listTemplates();
+		expect(templates.length).toBe(BUILTIN_INTERVIEW_TEMPLATES.length);
+
+		await expect(
+			store.saveCustomTemplate({ ...BUILTIN_INTERVIEW_TEMPLATES[0], builtIn: false }),
+		).rejects.toThrow(/Cannot overwrite built-in/);
+
+		await expect(store.deleteCustomTemplate('behavioral-star')).rejects.toThrow(
+			/Cannot delete built-in/,
+		);
+	});
+
+	it('saves and retrieves custom templates', async () => {
+		const fs = createMemoryFs();
+		const store = new InterviewStore(fs);
+
+		await store.saveCustomTemplate({
+			id: 'staff-rust',
+			name: 'Staff Rust Systems',
+			category: 'Technical',
+			description: 'Async runtime and memory safety deep dive.',
+			role: 'Staff Systems Engineer',
+			seniority: 'staff',
+			questionCount: 4,
+			durationMinutes: 30,
+			systemInstructions: 'Focus on ownership, lifetimes, and async cancellation.',
+			rubric: [{ id: 'safety', name: 'Memory Safety', description: 'Soundness', weight: 1 }],
+			starterQuestions: ['Explain Pin and Unpin.'],
+			builtIn: false,
+		});
+
+		const loaded = await store.getTemplate('staff-rust');
+		expect(loaded?.name).toBe('Staff Rust Systems');
+		expect(loaded?.builtIn).toBe(false);
+	});
+});
+
+describe('InterviewService', () => {
+	it('runs start -> submitAnswer (with tool calls) -> finishSession -> markdown export', async () => {
+		const fs = createMemoryFs();
+		let step = 0;
+
+		const host: InterviewAppHost = {
+			async getTrackedFs() {
+				return fs;
+			},
+			async chat<C extends ToolContext = ToolContext>(
+				_history: readonly ChatMessage[],
+				options?: ChatOptions<C>,
+			): Promise<ChatResult> {
+				step += 1;
+				const ctx = options?.toolContext;
+				const tools = options?.tools;
+
+				if (step === 1) {
+					return {
+						reply: 'Welcome! Tell me about a disagreement with a teammate and how you resolved it.',
+						toolEvents: [],
+						toolErrors: 0,
+					};
+				}
+
+				if (step === 2 && tools && ctx) {
+					await tools.record_question_feedback.invoke(
+						{
+							questionIndex: 0,
+							question: 'Tell me about a disagreement with a teammate.',
+							score: 4,
+							strengths: ['Clear STAR structure', 'Empathy'],
+							gaps: ['Could quantify impact'],
+							suggestedFraming: 'Mention the latency reduction metric at the end.',
+						},
+						ctx,
+					);
+					await tools.advance_question.invoke(
+						{ nextQuestionIndex: 1, nextStage: 'core' },
+						ctx,
+					);
+					return {
+						reply: 'Great example. Next question: tell me about a time requirements were ambiguous.',
+						toolEvents: [],
+						toolErrors: 0,
+					};
+				}
+
+				if (step === 3 && tools && ctx) {
+					await tools.complete_interview.invoke(
+						{
+							overallScore: 84,
+							summary: 'Strong behavioral storytelling with clear ownership.',
+							topStrengths: ['Structured STAR responses'],
+							topImprovements: ['Quantify outcomes with metrics'],
+							rubricScores: [
+								{
+									dimensionId: 'star_structure',
+									dimensionName: 'STAR Structure',
+									score: 4,
+									summary: 'Consistent Situation/Action/Result framing.',
+								},
+							],
+						},
+						ctx,
+					);
+					return {
+						reply: 'Thanks for practicing today! Here is your scorecard.',
+						toolEvents: [],
+						toolErrors: 0,
+					};
+				}
+
+				return { reply: 'Fallback', toolEvents: [], toolErrors: 0 };
+			},
+		};
+
+		const service = new InterviewService(host);
+		const started = await service.startSession({
+			templateId: 'behavioral-star',
+			role: 'Senior Frontend Engineer',
+			seniority: 'senior',
+			targetQuestions: 3,
+		});
+
+		expect(started.status).toBe('in_progress');
+		expect(started.turns).toHaveLength(1);
+
+		const afterAnswer = await service.submitAnswer(
+			started.id,
+			'We disagreed on state management, so I wrote a small benchmark and aligned the team.',
+		);
+		expect(afterAnswer.currentQuestionIndex).toBe(1);
+		expect(afterAnswer.currentStage).toBe('core');
+		expect(afterAnswer.questionFeedback).toHaveLength(1);
+		expect(afterAnswer.turns).toHaveLength(3);
+
+		const completed = await service.finishSession(started.id);
+		expect(completed.status).toBe('completed');
+		expect(completed.scorecard?.overallScore).toBe(84);
+
+		const md = formatSessionMarkdown(completed);
+		expect(md).toContain('Overall Score: 84/100');
+		expect(md).toContain('STAR Structure');
+	});
+
+	it('generates a fallback scorecard if model omits complete_interview tool call', async () => {
+		const fs = createMemoryFs();
+		const host: InterviewAppHost = {
+			async getTrackedFs() {
+				return fs;
+			},
+			async chat() {
+				return { reply: 'Good job overall!', toolEvents: [], toolErrors: 0 };
+			},
+		};
+		const service = new InterviewService(host);
+		const session = await service.startSession({ templateId: 'recruiter-screen' });
+		const finished = await service.finishSession(session.id);
+
+		expect(finished.status).toBe('completed');
+		expect(finished.scorecard).toBeDefined();
+		expect(finished.scorecard?.rubricScores.length).toBeGreaterThan(0);
+	});
+
+	it('retries the latest candidate turn and replaces the previous assistant reply', async () => {
+		const fs = createMemoryFs();
+		let calls = 0;
+		const host: InterviewAppHost = {
+			async getTrackedFs() {
+				return fs;
+			},
+			async chat() {
+				calls += 1;
+				return { reply: `Response #${calls}`, toolEvents: [], toolErrors: 0 };
+			},
+		};
+		const service = new InterviewService(host);
+		const session = await service.startSession({ templateId: 'behavioral-star' });
+		const afterAnswer = await service.submitAnswer(session.id, 'My first answer.');
+		expect(afterAnswer.turns[afterAnswer.turns.length - 1].content).toBe('Response #2');
+
+		const afterRetry = await service.retryLastTurn(session.id);
+		expect(afterRetry.turns).toHaveLength(3);
+		expect(afterRetry.turns[2].content).toBe('Response #3');
+	});
+
+	it('skips to the next question without exposing tools to the model', async () => {
+		const fs = createMemoryFs();
+		let calls = 0;
+		const seenToolCounts: number[] = [];
+		const host: InterviewAppHost = {
+			async getTrackedFs() {
+				return fs;
+			},
+			async chat(_history, options) {
+				calls += 1;
+				seenToolCounts.push(Object.keys(options?.tools ?? {}).length);
+				return { reply: `Question ${calls}`, toolEvents: [], toolErrors: 0 };
+			},
+		};
+		const service = new InterviewService(host);
+		const session = await service.startSession({
+			templateId: 'behavioral-star',
+			targetQuestions: 3,
+		});
+		expect(session.currentQuestionIndex).toBe(0);
+
+		const skipped = await service.skipQuestion(session.id);
+		expect(skipped.currentQuestionIndex).toBe(1);
+		expect(skipped.currentStage).toBe('core');
+		expect(skipped.turns).toHaveLength(2);
+		expect(skipped.turns[1].content).toBe('Question 2');
+		expect(seenToolCounts).toEqual([0, 0]);
+	});
+});

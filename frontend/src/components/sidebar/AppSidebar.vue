@@ -45,7 +45,9 @@ const emit = defineEmits<{
 }>();
 
 const navItems: readonly { id: ActiveView; label: string; icon: AppIconName }[] = [
-	{ id: 'home', label: 'Home', icon: 'file' },
+	{ id: 'home', label: 'Templates & History', icon: 'file' },
+	{ id: 'interview', label: 'Mock Interview', icon: 'mic' },
+	{ id: 'scorecard', label: 'Scorecard', icon: 'check' },
 	{ id: 'chat', label: 'AI Chat', icon: 'assistant' },
 	{ id: 'voice-test', label: 'Voice Test', icon: 'volume-high' },
 ];

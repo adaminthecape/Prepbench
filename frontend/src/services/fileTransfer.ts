@@ -1,8 +1,12 @@
 /**
- * Triggers a browser file download for a JSON string.
+ * Triggers a browser file download for a text string.
  */
-export function downloadJsonFile(filename: string, jsonText: string): void {
-	const blob = new Blob([jsonText], { type: 'application/json' });
+export function downloadTextFile(
+	filename: string,
+	content: string,
+	mimeType = 'text/plain;charset=utf-8',
+): void {
+	const blob = new Blob([content], { type: mimeType });
 	const url = URL.createObjectURL(blob);
 	const link = document.createElement('a');
 	link.href = url;
@@ -11,6 +15,13 @@ export function downloadJsonFile(filename: string, jsonText: string): void {
 	link.click();
 	document.body.removeChild(link);
 	URL.revokeObjectURL(url);
+}
+
+/**
+ * Triggers a browser file download for a JSON string.
+ */
+export function downloadJsonFile(filename: string, jsonText: string): void {
+	downloadTextFile(filename, jsonText, 'application/json');
 }
 
 /**

@@ -21,6 +21,7 @@ withDefaults(
 		fillHeight?: boolean;
 		showToolsToggle?: boolean;
 		toolsEnabled?: boolean;
+		canRetry?: boolean;
 	}>(),
 	{
 		loading: false,
@@ -35,11 +36,13 @@ withDefaults(
 		fillHeight: false,
 		showToolsToggle: false,
 		toolsEnabled: false,
+		canRetry: false,
 	},
 );
 
 const emit = defineEmits<{
 	send: [message: string];
+	retry: [];
 	clear: [];
 	'update:toolsEnabled': [enabled: boolean];
 }>();
@@ -61,6 +64,16 @@ const emit = defineEmits<{
 					:aria-pressed="toolsEnabled"
 					tooltip="Allow assistant to modify this task with tools (turn off for plain Q&A)"
 					@click="emit('update:toolsEnabled', !toolsEnabled)"
+				/>
+				<UiButton
+					v-if="canRetry && messages.length > 0"
+					variant="ghost"
+					size="xs"
+					icon="reset"
+					label="Retry"
+					:disabled="sending || clearing || loading"
+					tooltip="Retry latest message"
+					@click="emit('retry')"
 				/>
 				<UiButton
 					v-if="messages.length > 0"

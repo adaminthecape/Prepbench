@@ -1,0 +1,500 @@
+import type { ChatMessage } from '../llm/openai.js';
+import type { ChatOptions, ChatResult } from '../service/app-service.js';
+import type { ToolContext } from '../llm/tools/index.js';
+import type { FileSystemInterface } from '../ports.js';
+import { AppError } from '../utils/errors.js';
+import { instanceIdFromDate, localTimestamp } from '../utils/time.js';
+import type {
+	InterviewSession,
+	InterviewTemplate,
+	InterviewTurn,
+	Seniority,
+	SessionScorecard,
+} from './schemas.js';
+import { InterviewStore } from './storage.js';
+import { INTERVIEW_TOOL_REGISTRY, type InterviewToolContext } from './tools.js';
+
+export interface InterviewAppHost {
+	getTrackedFs(): Promise<FileSystemInterface>;
+	chat<C extends ToolContext = ToolContext>(
+		history: readonly ChatMessage[],
+		options?: ChatOptions<C>,
+	): Promise<ChatResult>;
+}
+
+export interface StartInterviewOptions {
+	templateId: string;
+	role?: string;
+	seniority?: Seniority;
+	targetQuestions?: number;
+	jobDescription?: string;
+	resumeContext?: string;
+	onContentDelta?: (delta: string) => void;
+}
+
+function createTurnId(): string {
+	return `turn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function createSessionId(): string {
+	return `int_${instanceIdFromDate()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function buildInterviewerSystemPrompt(
+	session: InterviewSession,
+	template: InterviewTemplate,
+	options: { allowTools?: boolean } = {},
+): string {
+	const allowTools = options.allowTools ?? true;
+	const rubricText = template.rubric
+		.map((r) => `- ${r.name} (id: "${r.id}", weight: ${r.weight}): ${r.description}`)
+		.join('\n');
+
+	const starterText =
+		template.starterQuestions.length > 0
+			? `\nStarter questions you may draw from or adapt:\n${template.starterQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n')}`
+			: '';
+
+	const jdText = session.jobDescription?.trim()
+		? `\nTarget Job Description:\n${session.jobDescription.trim()}`
+		: '';
+
+	const resumeText = session.resumeContext?.trim()
+		? `\nCandidate Background / Resume Notes:\n${session.resumeContext.trim()}`
+		: '';
+
+	return [
+		`You are an experienced technical/hiring interviewer conducting a realistic mock interview.`,
+		`Template: ${template.name} (${template.category})`,
+		`Target Role: ${session.role} (${session.seniority} level)`,
+		`Total Questions Planned: ${session.targetQuestions}`,
+		`Current Question Index (0-based): ${session.currentQuestionIndex} (Question ${session.currentQuestionIndex + 1} of ${session.targetQuestions})`,
+		`Current Stage: ${session.currentStage}`,
+		'',
+		`Interviewer Guidelines:`,
+		template.systemInstructions,
+		'',
+		`Rubric Dimensions:`,
+		rubricText,
+		starterText,
+		jdText,
+		resumeText,
+		...(allowTools
+			? [
+					'',
+					`Tool Usage Rules:`,
+					`- Ask ONE clear question at a time and keep your spoken/written turns concise (suitable for text-to-speech).`,
+					`- After the candidate answers a main question adequately, call \`record_question_feedback\` for that questionIndex.`,
+					`- If you need one brief follow-up before moving on, ask it in \`follow_up\` stage; otherwise call \`advance_question\` to move to the next questionIndex.`,
+					`- Once the final question (${session.targetQuestions} of ${session.targetQuestions}) has been answered and evaluated, call \`complete_interview\` with rubricScores matching the rubric dimension IDs above, then deliver a warm closing remark.`,
+				]
+			: [
+					'',
+					`Response Rules:`,
+					`- Ask ONE clear question at a time and keep your response concise (suitable for text-to-speech).`,
+				]),
+	]
+		.filter(Boolean)
+		.join('\n');
+}
+
+function buildFallbackScorecard(
+	session: InterviewSession,
+	template: InterviewTemplate,
+	summaryReply: string,
+	completedAt: string,
+): SessionScorecard {
+	const avgFive =
+		session.questionFeedback.length > 0
+			? session.questionFeedback.reduce((sum, f) => sum + f.score, 0) /
+				session.questionFeedback.length
+			: 3.5;
+	const overallScore = Math.round((avgFive / 5) * 100);
+	const strengths = session.questionFeedback.flatMap((f) => f.strengths).slice(0, 3);
+	const gaps = session.questionFeedback.flatMap((f) => f.gaps).slice(0, 3);
+
+	return {
+		overallScore,
+		summary:
+			summaryReply.trim() ||
+			`Completed ${session.turns.filter((t) => t.role === 'candidate').length} responses for ${session.role}.`,
+		topStrengths: strengths.length > 0 ? strengths : ['Completed the mock interview session.'],
+		topImprovements:
+			gaps.length > 0 ? gaps : ['Add concrete metrics and specific examples to answers.'],
+		rubricScores: template.rubric.map((r) => ({
+			dimensionId: r.id,
+			dimensionName: r.name,
+			score: Number(avgFive.toFixed(1)),
+			summary: r.description,
+		})),
+		completedAt,
+	};
+}
+
+export class InterviewService {
+	constructor(private readonly host: InterviewAppHost) {}
+
+	private async getStore(): Promise<{ store: InterviewStore; fs: FileSystemInterface }> {
+		const fs = await this.host.getTrackedFs();
+		return { store: new InterviewStore(fs), fs };
+	}
+
+	async listTemplates(): Promise<InterviewTemplate[]> {
+		const { store } = await this.getStore();
+		return store.listTemplates();
+	}
+
+	async getTemplate(id: string): Promise<InterviewTemplate | null> {
+		const { store } = await this.getStore();
+		return store.getTemplate(id);
+	}
+
+	async saveCustomTemplate(template: InterviewTemplate): Promise<InterviewTemplate> {
+		const { store } = await this.getStore();
+		return store.saveCustomTemplate(template);
+	}
+
+	async deleteCustomTemplate(id: string): Promise<void> {
+		const { store } = await this.getStore();
+		return store.deleteCustomTemplate(id);
+	}
+
+	async listSessions(): Promise<InterviewSession[]> {
+		const { store } = await this.getStore();
+		return store.listSessions();
+	}
+
+	async getSession(id: string): Promise<InterviewSession | null> {
+		const { store } = await this.getStore();
+		return store.getSession(id);
+	}
+
+	async deleteSession(id: string): Promise<void> {
+		const { store } = await this.getStore();
+		return store.deleteSession(id);
+	}
+
+	async startSession(options: StartInterviewOptions): Promise<InterviewSession> {
+		const { store, fs } = await this.getStore();
+		const template = await store.getTemplate(options.templateId);
+		if (!template) {
+			throw new AppError(`Interview template "${options.templateId}" not found.`, 'not_found');
+		}
+
+		const now = localTimestamp();
+		const session: InterviewSession = {
+			id: createSessionId(),
+			templateId: template.id,
+			templateName: template.name,
+			role: options.role?.trim() || template.role,
+			seniority: options.seniority ?? template.seniority,
+			targetQuestions: options.targetQuestions ?? template.questionCount,
+			currentQuestionIndex: 0,
+			currentStage: 'intro',
+			status: 'in_progress',
+			jobDescription: options.jobDescription?.trim() || undefined,
+			resumeContext: options.resumeContext?.trim() || undefined,
+			turns: [],
+			questionFeedback: [],
+			createdAt: now,
+			updatedAt: now,
+		};
+
+		const systemPrompt = buildInterviewerSystemPrompt(session, template, { allowTools: false });
+		const result = await this.host.chat(
+			[
+				{
+					role: 'user',
+					content:
+						'Please greet me briefly as the interviewer and ask the first question.',
+				},
+			],
+			{
+				systemPrompt,
+				onContentDelta: options.onContentDelta,
+			},
+		);
+
+		const openingTurn: InterviewTurn = {
+			id: createTurnId(),
+			role: 'interviewer',
+			content: result.reply.trim(),
+			timestamp: localTimestamp(),
+			stage: session.currentStage,
+			questionIndex: session.currentQuestionIndex,
+		};
+		session.turns.push(openingTurn);
+		session.updatedAt = localTimestamp();
+
+		return store.saveSession(session);
+	}
+
+	async submitAnswer(
+		sessionId: string,
+		answerText: string,
+		options?: { onContentDelta?: (delta: string) => void },
+	): Promise<InterviewSession> {
+		const trimmed = answerText.trim();
+		if (!trimmed) {
+			throw new AppError('Answer cannot be empty.', 'invalid');
+		}
+
+		const { store, fs } = await this.getStore();
+		const session = await store.getSession(sessionId);
+		if (!session) {
+			throw new AppError(`Interview session "${sessionId}" not found.`, 'not_found');
+		}
+		if (session.status === 'completed') {
+			throw new AppError('This interview session is already completed.', 'conflict');
+		}
+
+		const template = await store.getTemplate(session.templateId);
+		if (!template) {
+			throw new AppError(`Template "${session.templateId}" not found.`, 'not_found');
+		}
+
+		session.turns.push({
+			id: createTurnId(),
+			role: 'candidate',
+			content: trimmed,
+			timestamp: localTimestamp(),
+			stage: session.currentStage,
+			questionIndex: session.currentQuestionIndex,
+		});
+		session.updatedAt = localTimestamp();
+		await store.saveSession(session);
+
+		const history: ChatMessage[] = session.turns.map((t) => ({
+			role: t.role === 'interviewer' ? 'assistant' : 'user',
+			content: t.content,
+		}));
+
+		const result = await this.host.chat<InterviewToolContext>(history, {
+			systemPrompt: buildInterviewerSystemPrompt(session, template),
+			tools: INTERVIEW_TOOL_REGISTRY,
+			toolContext: { fs, session, now: localTimestamp },
+			onContentDelta: options?.onContentDelta,
+		});
+
+		session.turns.push({
+			id: createTurnId(),
+			role: 'interviewer',
+			content: result.reply.trim(),
+			timestamp: localTimestamp(),
+			stage: session.currentStage,
+			questionIndex: session.currentQuestionIndex,
+		});
+		session.updatedAt = localTimestamp();
+
+		return store.saveSession(session);
+	}
+
+	async retryLastTurn(
+		sessionId: string,
+		options?: { onContentDelta?: (delta: string) => void },
+	): Promise<InterviewSession> {
+		const { store, fs } = await this.getStore();
+		const session = await store.getSession(sessionId);
+		if (!session) {
+			throw new AppError(`Interview session "${sessionId}" not found.`, 'not_found');
+		}
+		if (session.status === 'completed') {
+			throw new AppError('This interview session is already completed.', 'conflict');
+		}
+
+		const template = await store.getTemplate(session.templateId);
+		if (!template) {
+			throw new AppError(`Template "${session.templateId}" not found.`, 'not_found');
+		}
+
+		let lastCandidateIdx = -1;
+		for (let i = session.turns.length - 1; i >= 0; i--) {
+			if (session.turns[i].role === 'candidate') {
+				lastCandidateIdx = i;
+				break;
+			}
+		}
+		if (lastCandidateIdx === -1) {
+			throw new AppError('No candidate message to retry yet.', 'invalid');
+		}
+
+		session.turns = session.turns.slice(0, lastCandidateIdx + 1);
+		session.updatedAt = localTimestamp();
+		await store.saveSession(session);
+
+		const history: ChatMessage[] = session.turns.map((t) => ({
+			role: t.role === 'interviewer' ? 'assistant' : 'user',
+			content: t.content,
+		}));
+
+		const result = await this.host.chat<InterviewToolContext>(history, {
+			systemPrompt: buildInterviewerSystemPrompt(session, template),
+			tools: INTERVIEW_TOOL_REGISTRY,
+			toolContext: { fs, session, now: localTimestamp },
+			onContentDelta: options?.onContentDelta,
+		});
+
+		session.turns.push({
+			id: createTurnId(),
+			role: 'interviewer',
+			content: result.reply.trim(),
+			timestamp: localTimestamp(),
+			stage: session.currentStage,
+			questionIndex: session.currentQuestionIndex,
+		});
+		session.updatedAt = localTimestamp();
+
+		return store.saveSession(session);
+	}
+
+	async skipQuestion(
+		sessionId: string,
+		options?: { onContentDelta?: (delta: string) => void },
+	): Promise<InterviewSession> {
+		const { store, fs } = await this.getStore();
+		const session = await store.getSession(sessionId);
+		if (!session) {
+			throw new AppError(`Interview session "${sessionId}" not found.`, 'not_found');
+		}
+		if (session.status === 'completed') {
+			throw new AppError('This interview session is already completed.', 'conflict');
+		}
+		if (session.currentQuestionIndex >= session.targetQuestions - 1) {
+			throw new AppError('Already on the final question.', 'invalid');
+		}
+
+		const template = await store.getTemplate(session.templateId);
+		if (!template) {
+			throw new AppError(`Template "${session.templateId}" not found.`, 'not_found');
+		}
+
+		session.currentQuestionIndex += 1;
+		session.currentStage =
+			session.currentQuestionIndex >= session.targetQuestions - 1 ? 'wrap_up' : 'core';
+		session.updatedAt = localTimestamp();
+		await store.saveSession(session);
+
+		const history: ChatMessage[] = [
+			...session.turns.map((t) => ({
+				role: (t.role === 'interviewer' ? 'assistant' : 'user') as 'assistant' | 'user',
+				content: t.content,
+			})),
+			{
+				role: 'user',
+				content: `Please skip the previous question and ask Question ${session.currentQuestionIndex + 1} of ${session.targetQuestions} now.`,
+			},
+		];
+
+		const result = await this.host.chat(history, {
+			systemPrompt: buildInterviewerSystemPrompt(session, template, { allowTools: false }),
+			onContentDelta: options?.onContentDelta,
+		});
+
+		session.turns.push({
+			id: createTurnId(),
+			role: 'interviewer',
+			content: result.reply.trim(),
+			timestamp: localTimestamp(),
+			stage: session.currentStage,
+			questionIndex: session.currentQuestionIndex,
+		});
+		session.updatedAt = localTimestamp();
+
+		return store.saveSession(session);
+	}
+
+	async requestHint(
+		sessionId: string,
+		options?: { onContentDelta?: (delta: string) => void },
+	): Promise<string> {
+		const { store } = await this.getStore();
+		const session = await store.getSession(sessionId);
+		if (!session) {
+			throw new AppError(`Interview session "${sessionId}" not found.`, 'not_found');
+		}
+		const template = await store.getTemplate(session.templateId);
+		if (!template) {
+			throw new AppError(`Template "${session.templateId}" not found.`, 'not_found');
+		}
+
+		const history: ChatMessage[] = [
+			...session.turns.map((t) => ({
+				role: (t.role === 'interviewer' ? 'assistant' : 'user') as 'assistant' | 'user',
+				content: t.content,
+			})),
+			{
+				role: 'user',
+				content:
+					'I am a bit stuck on the current question. Give me a short 2-sentence coaching hint on what structure or angle to consider, without giving away the whole answer.',
+			},
+		];
+
+		const result = await this.host.chat(history, {
+			systemPrompt: buildInterviewerSystemPrompt(session, template, { allowTools: false }),
+			onContentDelta: options?.onContentDelta,
+		});
+		return result.reply.trim();
+	}
+
+	async finishSession(
+		sessionId: string,
+		options?: { onContentDelta?: (delta: string) => void },
+	): Promise<InterviewSession> {
+		const { store, fs } = await this.getStore();
+		const session = await store.getSession(sessionId);
+		if (!session) {
+			throw new AppError(`Interview session "${sessionId}" not found.`, 'not_found');
+		}
+		if (session.status === 'completed' && session.scorecard) {
+			return session;
+		}
+		const template = await store.getTemplate(session.templateId);
+		if (!template) {
+			throw new AppError(`Template "${session.templateId}" not found.`, 'not_found');
+		}
+
+		const history: ChatMessage[] = [
+			...session.turns.map((t) => ({
+				role: (t.role === 'interviewer' ? 'assistant' : 'user') as 'assistant' | 'user',
+				content: t.content,
+			})),
+			{
+				role: 'user',
+				content:
+					'Let us wrap up the interview now. Please evaluate any ungraded answers with record_question_feedback and call complete_interview with my final scorecard.',
+			},
+		];
+
+		const result = await this.host.chat<InterviewToolContext>(history, {
+			systemPrompt: buildInterviewerSystemPrompt(session, template),
+			tools: INTERVIEW_TOOL_REGISTRY,
+			toolContext: { fs, session, now: localTimestamp },
+			onContentDelta: options?.onContentDelta,
+		});
+
+		if (!session.scorecard) {
+			session.scorecard = buildFallbackScorecard(
+				session,
+				template,
+				result.reply,
+				localTimestamp(),
+			);
+			session.status = 'completed';
+			session.currentStage = 'wrap_up';
+		}
+
+		if (result.reply.trim()) {
+			session.turns.push({
+				id: createTurnId(),
+				role: 'interviewer',
+				content: result.reply.trim(),
+				timestamp: localTimestamp(),
+				stage: 'wrap_up',
+				questionIndex: session.currentQuestionIndex,
+			});
+		}
+		session.updatedAt = localTimestamp();
+
+		return store.saveSession(session);
+	}
+}

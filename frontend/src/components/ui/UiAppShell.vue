@@ -32,8 +32,9 @@ withDefaults(
 .ui-app-shell {
 	display: flex;
 	flex-direction: row;
-	min-height: 100svh;
+	height: 100svh;
 	width: 100%;
+	overflow: hidden;
 	background:
 		radial-gradient(
 			900px 520px at 12% -10%,
@@ -51,6 +52,7 @@ withDefaults(
 .ui-app-main {
 	flex: 1;
 	min-width: 0;
+	min-height: 0;
 	display: flex;
 	flex-direction: column;
 }
@@ -58,8 +60,10 @@ withDefaults(
 .ui-app-main-content {
 	flex: 1;
 	min-width: 0;
+	min-height: 0;
 	display: flex;
 	flex-direction: column;
+	overflow-y: auto;
 }
 
 .ui-app-banners {

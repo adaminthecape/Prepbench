@@ -13,6 +13,8 @@ import { useSidebarShellState } from '@/state/sidebarShellState.js';
 import { useThemeState } from '@/state/themeState.js';
 import ChatView from '@/views/ChatView.vue';
 import HomeView from '@/views/HomeView.vue';
+import InterviewView from '@/views/InterviewView.vue';
+import ScorecardView from '@/views/ScorecardView.vue';
 import SettingsView from '@/views/SettingsView.vue';
 import VoiceModelTestView from '@/views/VoiceModelTestView.vue';
 
@@ -36,6 +38,8 @@ useThemeState();
 
 const VIEW_LABELS: Record<ActiveView, { label: string; icon: BottomNavBreadcrumbItem['icon'] }> = {
 	home: { label: 'Home', icon: 'file' },
+	interview: { label: 'Mock Interview', icon: 'mic' },
+	scorecard: { label: 'Scorecard', icon: 'check' },
 	chat: { label: 'AI Chat', icon: 'assistant' },
 	'voice-test': { label: 'Voice Test', icon: 'volume-high' },
 	settings: { label: 'Settings', icon: 'cog' },
@@ -139,6 +143,8 @@ onMounted(() => {
 			:selected-model="appState.selectedModel"
 			@navigate="handleNavigate"
 		/>
+		<InterviewView v-else-if="activeView === 'interview'" />
+		<ScorecardView v-else-if="activeView === 'scorecard'" />
 		<ChatView v-else-if="activeView === 'chat'" />
 		<VoiceModelTestView
 			v-else-if="activeView === 'voice-test'"

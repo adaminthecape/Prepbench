@@ -1,6 +1,6 @@
 import { readonly, ref } from 'vue';
 
-export type ActiveView = 'home' | 'chat' | 'voice-test' | 'settings';
+export type ActiveView = 'home' | 'interview' | 'scorecard' | 'chat' | 'voice-test' | 'settings';
 
 const activeView = ref<ActiveView>('home');
 

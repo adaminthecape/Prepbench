@@ -1,4 +1,4 @@
-import { readonly, ref } from 'vue';
+import { computed, readonly, ref } from 'vue';
 import type { ChatToolCall, ChatTurn } from '@/types/chat.js';
 import { toErrorMessage } from '@/state/asyncState.js';
 
@@ -28,6 +28,7 @@ export interface ChatSendResult {
 export interface ChatSessionAdapter {
 	loadHistory: () => Promise<ChatTurn[]>;
 	sendMessage: (message: string, callbacks: ChatStreamCallbacks) => Promise<ChatSendResult>;
+	retryLastMessage?: (callbacks: ChatStreamCallbacks) => Promise<ChatSendResult>;
 	clearHistory: () => Promise<void>;
 	onTurnComplete?: (result: ChatSendResult) => Promise<void> | void;
 }
@@ -80,32 +81,16 @@ export function createChatController(adapter: ChatSessionAdapter) {
 		}
 	}
 
-	async function send(rawText: string): Promise<boolean> {
-		const text = rawText.trim();
-		if (!text || sending.value) {
-			return false;
-		}
-		sending.value = true;
-		error.value = null;
+	const canRetry = computed(
+		() =>
+			Boolean(adapter.retryLastMessage) &&
+			messages.value.some((m) => m.role === 'user'),
+	);
 
-		const userMsg: ChatMessageItem = {
-			id: createMessageId('user'),
-			role: 'user',
-			text,
-			streaming: false,
-		};
-		const assistantId = createMessageId('assistant');
-		const assistantMsg: ChatMessageItem = {
-			id: assistantId,
-			role: 'assistant',
-			text: '',
-			reasoning: '',
-			tools: [],
-			streaming: true,
-		};
-
-		messages.value = [...messages.value, userMsg, assistantMsg];
-
+	async function runAssistantTurn(
+		run: (callbacks: ChatStreamCallbacks) => Promise<ChatSendResult>,
+		assistantId: string,
+	): Promise<boolean> {
 		const updateAssistant = (updater: (current: ChatMessageItem) => ChatMessageItem): void => {
 			const index = messages.value.findIndex((m) => m.id === assistantId);
 			if (index === -1) {
@@ -117,7 +102,7 @@ export function createChatController(adapter: ChatSessionAdapter) {
 		};
 
 		try {
-			const result = await adapter.sendMessage(text, {
+			const result = await run({
 				onDelta(chunk) {
 					updateAssistant((m) => ({ ...m, text: m.text + chunk }));
 				},
@@ -148,6 +133,73 @@ export function createChatController(adapter: ChatSessionAdapter) {
 		}
 	}
 
+	async function send(rawText: string): Promise<boolean> {
+		const text = rawText.trim();
+		if (!text || sending.value) {
+			return false;
+		}
+		sending.value = true;
+		error.value = null;
+
+		const userMsg: ChatMessageItem = {
+			id: createMessageId('user'),
+			role: 'user',
+			text,
+			streaming: false,
+		};
+		const assistantId = createMessageId('assistant');
+		const assistantMsg: ChatMessageItem = {
+			id: assistantId,
+			role: 'assistant',
+			text: '',
+			reasoning: '',
+			tools: [],
+			streaming: true,
+		};
+
+		messages.value = [...messages.value, userMsg, assistantMsg];
+
+		return runAssistantTurn(
+			(callbacks) => adapter.sendMessage(text, callbacks),
+			assistantId,
+		);
+	}
+
+	async function retry(): Promise<boolean> {
+		if (!adapter.retryLastMessage || sending.value) {
+			return false;
+		}
+		let lastUserIdx = -1;
+		for (let i = messages.value.length - 1; i >= 0; i--) {
+			if (messages.value[i].role === 'user') {
+				lastUserIdx = i;
+				break;
+			}
+		}
+		if (lastUserIdx === -1) {
+			return false;
+		}
+
+		sending.value = true;
+		error.value = null;
+
+		const assistantId = createMessageId('assistant');
+		const assistantMsg: ChatMessageItem = {
+			id: assistantId,
+			role: 'assistant',
+			text: '',
+			reasoning: '',
+			tools: [],
+			streaming: true,
+		};
+		messages.value = [...messages.value.slice(0, lastUserIdx + 1), assistantMsg];
+
+		return runAssistantTurn(
+			(callbacks) => adapter.retryLastMessage!(callbacks),
+			assistantId,
+		);
+	}
+
 	async function clear(): Promise<boolean> {
 		if (clearing.value || sending.value) {
 			return false;
@@ -172,8 +224,10 @@ export function createChatController(adapter: ChatSessionAdapter) {
 		sending: readonly(sending),
 		clearing: readonly(clearing),
 		error: readonly(error),
+		canRetry,
 		load,
 		send,
+		retry,
 		clear,
 		reset,
 	};

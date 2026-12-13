@@ -35,6 +35,7 @@ export interface ChatOptions<C extends ToolContext = ToolContext> {
 	systemPrompt?: string;
 	tools?: ToolRegistry<C>;
 	toolContext?: C;
+	maxIterations?: number;
 	onContentDelta?: (delta: string) => void;
 }
 
@@ -269,7 +270,7 @@ export class AppService {
 
 		const toolEvents: ChatToolEvent[] = [];
 		let toolErrors = 0;
-		const maxIterations = Math.max(1, agent.maxIterations);
+		const maxIterations = Math.max(1, options.maxIterations ?? agent.maxIterations);
 
 		for (let i = 0; i < maxIterations; i++) {
 			const reply = await this.llm.chat({
@@ -338,6 +339,24 @@ export class AppService {
 			}
 		}
 
-		throw new AppError(`Chat exceeded max tool iterations (${maxIterations}).`, 'failed');
+		// Tool budget reached: make one final call with tools disabled so the model produces a user-facing reply.
+		const finalReply = await this.llm.chat({
+			backend: agent.backend,
+			baseUrl: agent.baseUrl,
+			apiKey: agent.apiKey,
+			apiKeyRef: agent.apiKeyRef,
+			model: agent.model,
+			messages,
+			tools: [],
+			timeoutMs: agent.timeoutMs,
+			thinking: agent.thinking,
+			onContentDelta: options.onContentDelta,
+		});
+		return {
+			reply: finalReply.content,
+			reasoning: finalReply.reasoning,
+			toolEvents,
+			toolErrors,
+		};
 	}
 }
