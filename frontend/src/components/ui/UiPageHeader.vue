@@ -84,7 +84,7 @@ withDefaults(
 	gap: var(--space-md);
 	width: 100%;
 	min-height: 2.75rem;
-	padding: 0 0 var(--space-sm);
+	padding: var(--space-sm) 0;
 	border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
 	box-sizing: border-box;
 	text-align: left;
@@ -174,7 +174,7 @@ withDefaults(
 @media (max-height: 680px) {
 	.ui-page-header {
 		min-height: 2.1rem;
-		padding-bottom: var(--space-xs);
+		padding: var(--space-xs) 0;
 		gap: var(--space-sm);
 	}
 

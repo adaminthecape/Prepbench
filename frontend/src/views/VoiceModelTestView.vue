@@ -443,7 +443,7 @@ onBeforeUnmount(() => {
 	max-width: 960px;
 	width: 100%;
 	margin: 0 auto;
-	padding: var(--space-md) var(--space-md) var(--space-xl);
+	padding: 0 var(--space-lg) var(--space-xl);
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-md);

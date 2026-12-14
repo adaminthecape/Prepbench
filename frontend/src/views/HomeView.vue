@@ -286,7 +286,7 @@ onMounted(() => {
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-lg);
-	padding: var(--space-lg);
+	padding: 0 var(--space-lg) var(--space-lg);
 	max-width: 1040px;
 	width: 100%;
 	margin: 0 auto;

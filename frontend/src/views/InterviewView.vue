@@ -266,7 +266,7 @@ onUnmounted(() => {
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-md);
-	padding: var(--space-lg);
+	padding: 0 var(--space-lg) var(--space-lg);
 	max-width: 920px;
 	width: 100%;
 	flex: 1 1 auto;
