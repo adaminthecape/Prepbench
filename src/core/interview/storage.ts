@@ -4,13 +4,17 @@ import { parseJson } from '../utils/json.js';
 import {
 	InterviewSessionSchema,
 	InterviewTemplateSchema,
+	SavedDocumentSchema,
 	type InterviewSession,
 	type InterviewTemplate,
+	type SavedDocument,
+	type SavedDocumentKind,
 } from './schemas.js';
 import { BUILTIN_INTERVIEW_TEMPLATES, getBuiltinTemplate } from './templates.js';
 
 const SESSIONS_DIR = 'interview/sessions';
 const TEMPLATES_DIR = 'interview/templates';
+const DOCUMENTS_DIR = 'interview/documents';
 
 function sanitizeId(id: string): string {
 	const trimmed = id.trim();
@@ -26,6 +30,14 @@ function sessionKey(id: string): string {
 
 function templateKey(id: string): string {
 	return `${TEMPLATES_DIR}/${sanitizeId(id)}.json`;
+}
+
+function documentDir(kind: SavedDocumentKind): string {
+	return `${DOCUMENTS_DIR}/${kind}`;
+}
+
+function documentKey(kind: SavedDocumentKind, id: string): string {
+	return `${documentDir(kind)}/${sanitizeId(id)}.json`;
 }
 
 export class InterviewStore {
@@ -142,6 +154,63 @@ export class InterviewStore {
 
 	async deleteSession(id: string): Promise<void> {
 		await this.fs.removePath(sessionKey(id));
+	}
+
+	async listDocuments(kind?: SavedDocumentKind): Promise<SavedDocument[]> {
+		const kinds: SavedDocumentKind[] = kind ? [kind] : ['cv', 'jd'];
+		const results: SavedDocument[] = [];
+		for (const k of kinds) {
+			const dir = documentDir(k);
+			const entries = await this.fs.listDirectory(dir);
+			for (const entry of entries) {
+				if (!entry.isFile || !entry.name.endsWith('.json')) continue;
+				const raw = await this.fs.readTextIfExists(`${dir}/${entry.name}`);
+				if (!raw) continue;
+				const parsed = SavedDocumentSchema.safeParse(
+					parseJson(raw, `Saved document ${entry.name}`),
+				);
+				if (parsed.success) {
+					results.push(parsed.data);
+				}
+			}
+		}
+		return results.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+	}
+
+	async getDocument(kind: SavedDocumentKind, id: string): Promise<SavedDocument | null> {
+		const raw = await this.fs.readTextIfExists(documentKey(kind, id));
+		if (!raw) return null;
+		const parsed = SavedDocumentSchema.safeParse(
+			parseJson(raw, `Saved document ${id}`),
+		);
+		if (!parsed.success) {
+			throw new AppError(
+				`Invalid saved document "${id}": ${formatZodIssues(parsed.error)}`,
+				'failed',
+			);
+		}
+		return parsed.data;
+	}
+
+	async saveDocument(doc: SavedDocument): Promise<SavedDocument> {
+		const parsed = SavedDocumentSchema.safeParse(doc);
+		if (!parsed.success) {
+			throw new AppError(
+				`Invalid saved document: ${formatZodIssues(parsed.error)}`,
+				'invalid',
+			);
+		}
+		const dir = documentDir(parsed.data.kind);
+		await this.fs.ensureDirectory(dir);
+		await this.fs.writeText(
+			documentKey(parsed.data.kind, parsed.data.id),
+			JSON.stringify(parsed.data, null, 2),
+		);
+		return parsed.data;
+	}
+
+	async deleteDocument(kind: SavedDocumentKind, id: string): Promise<void> {
+		await this.fs.removePath(documentKey(kind, id));
 	}
 }
 

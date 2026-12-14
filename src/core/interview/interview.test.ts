@@ -552,4 +552,74 @@ describe('InterviewService', () => {
 		expect(session.jobDescription).toBe(largeJd.trim());
 		expect(prompts[1]).toContain(largeJd.trim());
 	});
+
+	it('saves, lists, updates, auto-titles, and deletes CVs and JDs in the library', async () => {
+		const fs = createMemoryFs();
+		let titleCalls = 0;
+		const host: InterviewAppHost = {
+			async getTrackedFs() {
+				return fs;
+			},
+			async chat() {
+				titleCalls += 1;
+				if (titleCalls === 1) {
+					return { reply: '"Staff Rust Systems Engineer"', toolEvents: [], toolErrors: 0 };
+				}
+				throw new Error('Offline / no model');
+			},
+		};
+
+		const service = new InterviewService(host);
+
+		// 1. Save JD with blank title -> uses LLM-generated title (quotes stripped)
+		const autoTitledJd = await service.saveDocument({
+			kind: 'jd',
+			content: 'Design distributed consensus and low-latency storage engines in Rust.',
+		});
+		expect(autoTitledJd.title).toBe('Staff Rust Systems Engineer');
+		expect(titleCalls).toBe(1);
+
+		// 2. Save CV with blank title when LLM fails -> falls back to first meaningful line
+		const fallbackCv = await service.saveDocument({
+			kind: 'cv',
+			title: '   ',
+			content: '# Jane Doe - Principal Engineer\n10 years building distributed databases.',
+		});
+		expect(fallbackCv.title).toBe('Jane Doe - Principal Engineer');
+
+		// 3. Save CV with explicit title -> does not call LLM
+		const explicitCv = await service.saveDocument({
+			kind: 'cv',
+			title: 'Frontend Resume',
+			content: 'Vue 3, TypeScript, WebGPU.',
+		});
+		expect(explicitCv.title).toBe('Frontend Resume');
+		expect(titleCalls).toBe(2);
+
+		// 4. List by kind & all
+		expect(await service.listDocuments('cv')).toHaveLength(2);
+		expect(await service.listDocuments('jd')).toHaveLength(1);
+		expect(await service.listDocuments()).toHaveLength(3);
+
+		// 5. Update preserves createdAt
+		const updated = await service.saveDocument({
+			id: explicitCv.id,
+			kind: 'cv',
+			title: 'Frontend & Systems Resume',
+			content: 'Vue 3, TypeScript, WebGPU, Rust.',
+		});
+		expect(updated.createdAt).toBe(explicitCv.createdAt);
+		expect(updated.title).toBe('Frontend & Systems Resume');
+
+		// 6. Delete
+		await service.deleteDocument('jd', autoTitledJd.id);
+		expect(await service.listDocuments('jd')).toHaveLength(0);
+
+		// 7. Manual title suggestion
+		const suggested = await service.suggestDocumentTitle(
+			'cv',
+			'Built distributed systems in Rust.',
+		);
+		expect(suggested).toBe('Built distributed systems in Rust.');
+	});
 });

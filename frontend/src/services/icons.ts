@@ -37,6 +37,7 @@ import {
 	faTrash,
 	faVolumeHigh,
 	faVolumeXmark,
+	faWandMagicSparkles,
 	faWifi,
 	faXmark,
 } from '@fortawesome/free-solid-svg-icons';
@@ -81,6 +82,7 @@ library.add(
 	faTrash,
 	faVolumeHigh,
 	faVolumeXmark,
+	faWandMagicSparkles,
 	faWifi,
 	faBoltLightning,
 	faXmark,
@@ -125,6 +127,7 @@ export type AppIconName =
 	| 'volume-mute'
 	| 'wifi'
 	| 'assistant'
+	| 'generate'
 	| 'close';
 
 const ICON_MAP: Record<AppIconName, [string, string]> = {
@@ -166,6 +169,7 @@ const ICON_MAP: Record<AppIconName, [string, string]> = {
 	'volume-mute': ['fas', 'volume-xmark'],
 	wifi: ['fas', 'wifi'],
 	assistant: ['fas', 'bolt-lightning'],
+	generate: ['fas', 'wand-magic-sparkles'],
 	close: ['fas', 'xmark'],
 };
 

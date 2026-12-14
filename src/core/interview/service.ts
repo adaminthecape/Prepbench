@@ -15,6 +15,8 @@ import type {
 	InterviewSession,
 	InterviewTemplate,
 	InterviewTurn,
+	SavedDocument,
+	SavedDocumentKind,
 	Seniority,
 	SessionScorecard,
 } from './schemas.js';
@@ -143,6 +145,54 @@ function withTransitionNudge(
 
 function createSessionId(): string {
 	return `int_${instanceIdFromDate()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function createDocumentId(kind: SavedDocumentKind): string {
+	return `${kind}_${instanceIdFromDate()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function fallbackDocumentTitle(kind: SavedDocumentKind, content: string): string {
+	const firstLine = content
+		.split(/\r?\n/)
+		.map((line) => line.replace(/^[-*#\s]+/, '').trim())
+		.find(Boolean);
+	if (firstLine) {
+		return firstLine.length > 56 ? `${firstLine.slice(0, 53).trimEnd()}...` : firstLine;
+	}
+	return kind === 'cv' ? 'Saved CV' : 'Saved Job Description';
+}
+
+async function generateDocumentTitle(
+	host: InterviewAppHost,
+	kind: SavedDocumentKind,
+	content: string,
+): Promise<string> {
+	const label = kind === 'cv' ? 'resume / CV' : 'job description';
+	try {
+		const result = await host.chat(
+			[
+				{
+					role: 'user',
+					content: `Generate a concise 3 to 6 word title for this ${label}:\n\n${content.slice(0, 1200)}`,
+				},
+			],
+			{
+				systemPrompt:
+					'You generate short, descriptive titles (3 to 6 words). Return only the title text with no quotes, prefix, or trailing punctuation.',
+			},
+		);
+		const cleaned = result.reply
+			.trim()
+			.replace(/^["'`]+|["'`]+$/g, '')
+			.split(/\r?\n/)[0]
+			?.trim();
+		if (cleaned) {
+			return cleaned.length > 80 ? cleaned.slice(0, 80).trimEnd() : cleaned;
+		}
+	} catch {
+		// Fall back to deterministic title when no model is configured or request fails.
+	}
+	return fallbackDocumentTitle(kind, content);
 }
 
 function toChatHistory(turns: readonly InterviewTurn[]): ChatMessage[] {
@@ -298,6 +348,53 @@ export class InterviewService {
 	async deleteSession(id: string): Promise<void> {
 		const { store } = await this.getStore();
 		return store.deleteSession(id);
+	}
+
+	async listDocuments(kind?: SavedDocumentKind): Promise<SavedDocument[]> {
+		const { store } = await this.getStore();
+		return store.listDocuments(kind);
+	}
+
+	async saveDocument(options: {
+		id?: string;
+		kind: SavedDocumentKind;
+		title?: string;
+		content: string;
+	}): Promise<SavedDocument> {
+		const trimmedContent = options.content.trim();
+		if (!trimmedContent) {
+			throw new AppError('Document content cannot be empty.', 'invalid');
+		}
+		const { store } = await this.getStore();
+		const now = localTimestamp();
+		const existing = options.id
+			? await store.getDocument(options.kind, options.id)
+			: null;
+		const title =
+			options.title?.trim() ||
+			(await generateDocumentTitle(this.host, options.kind, trimmedContent));
+
+		return store.saveDocument({
+			id: existing?.id ?? options.id ?? createDocumentId(options.kind),
+			kind: options.kind,
+			title,
+			content: trimmedContent,
+			createdAt: existing?.createdAt ?? now,
+			updatedAt: now,
+		});
+	}
+
+	async deleteDocument(kind: SavedDocumentKind, id: string): Promise<void> {
+		const { store } = await this.getStore();
+		return store.deleteDocument(kind, id);
+	}
+
+	async suggestDocumentTitle(kind: SavedDocumentKind, content: string): Promise<string> {
+		const trimmed = content.trim();
+		if (!trimmed) {
+			throw new AppError('Document content cannot be empty.', 'invalid');
+		}
+		return generateDocumentTitle(this.host, kind, trimmed);
 	}
 
 	async summarizeJobDescription(

@@ -79,6 +79,8 @@ const TRIM_TARGET_META: Record<
 
 const customJd = ref('');
 const customResume = ref('');
+const selectedJdId = ref('');
+const selectedResumeId = ref('');
 const trimModalOpen = ref(false);
 const trimTarget = ref<TrimTarget>('jd');
 const trimLoading = ref(false);
@@ -91,6 +93,8 @@ let pendingPasteTarget: TrimTarget | null = null;
 
 const hasModelConfigured = computed(() => Boolean(props.selectedModel?.trim()));
 const activeTrimMeta = computed(() => TRIM_TARGET_META[trimTarget.value]);
+const savedJds = computed(() => state.documents.filter((d) => d.kind === 'jd'));
+const savedCvs = computed(() => state.documents.filter((d) => d.kind === 'cv'));
 
 function openSetupModal(template: TemplateSummary): void {
 	selectedTemplate.value = template;
@@ -99,6 +103,8 @@ function openSetupModal(template: TemplateSummary): void {
 	customQuestions.value = String(template.questionCount);
 	customJd.value = '';
 	customResume.value = '';
+	selectedJdId.value = '';
+	selectedResumeId.value = '';
 	trimModalOpen.value = false;
 	trimLoading.value = false;
 	trimError.value = null;
@@ -176,6 +182,26 @@ function handleKeepOriginalField(): void {
 		resumePreprocessingSkipped.value = true;
 	}
 	trimModalOpen.value = false;
+}
+
+function handleSelectSavedDocument(target: TrimTarget, docId: string): void {
+	if (target === 'jd') {
+		selectedJdId.value = docId;
+		if (!docId) return;
+		const doc = savedJds.value.find((d) => d.id === docId);
+		if (doc) {
+			customJd.value = doc.content;
+			jdPreprocessingSkipped.value = true;
+		}
+	} else {
+		selectedResumeId.value = docId;
+		if (!docId) return;
+		const doc = savedCvs.value.find((d) => d.id === docId);
+		if (doc) {
+			customResume.value = doc.content;
+			resumePreprocessingSkipped.value = true;
+		}
+	}
 }
 
 async function handleQuickStart(template: TemplateSummary): Promise<void> {
@@ -371,6 +397,17 @@ onMounted(() => {
 						<option value="8">8 questions (Deep Dive)</option>
 					</UiSelect>
 				</div>
+				<UiSelect
+					v-if="savedJds.length > 0"
+					:model-value="selectedJdId"
+					label="Saved Job Description"
+					@update:model-value="handleSelectSavedDocument('jd', $event)"
+				>
+					<option value="">Paste or write a new job description...</option>
+					<option v-for="doc in savedJds" :key="doc.id" :value="doc.id">
+						{{ doc.title }}
+					</option>
+				</UiSelect>
 				<UiTextarea
 					:model-value="customJd"
 					label="Job Description (Optional)"
@@ -379,6 +416,17 @@ onMounted(() => {
 					@update:model-value="handleFieldInput('jd', $event)"
 					@paste="handleFieldPaste('jd')"
 				/>
+				<UiSelect
+					v-if="savedCvs.length > 0"
+					:model-value="selectedResumeId"
+					label="Saved CV / Resume"
+					@update:model-value="handleSelectSavedDocument('resume', $event)"
+				>
+					<option value="">Paste or write new CV / project notes...</option>
+					<option v-for="doc in savedCvs" :key="doc.id" :value="doc.id">
+						{{ doc.title }}
+					</option>
+				</UiSelect>
 				<UiTextarea
 					:model-value="customResume"
 					label="Resume / Project Notes (Optional)"

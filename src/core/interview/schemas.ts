@@ -90,3 +90,16 @@ export const InterviewSessionSchema = z.object({
 	updatedAt: z.string().min(1),
 });
 export type InterviewSession = z.infer<typeof InterviewSessionSchema>;
+
+export const SavedDocumentKindSchema = z.enum(['cv', 'jd']);
+export type SavedDocumentKind = z.infer<typeof SavedDocumentKindSchema>;
+
+export const SavedDocumentSchema = z.object({
+	id: z.string().min(1),
+	kind: SavedDocumentKindSchema,
+	title: z.string().min(1),
+	content: z.string().min(1),
+	createdAt: z.string().min(1),
+	updatedAt: z.string().min(1),
+});
+export type SavedDocument = z.infer<typeof SavedDocumentSchema>;

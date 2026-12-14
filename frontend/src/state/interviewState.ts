@@ -4,6 +4,8 @@ import {
 	InterviewService,
 	type InterviewSession,
 	type InterviewTemplate,
+	type SavedDocument,
+	type SavedDocumentKind,
 	type StartInterviewOptions,
 } from '@core/interview/index.js';
 import { downloadTextFile } from '@/services/fileTransfer.js';
@@ -14,6 +16,7 @@ import { navigateTo } from '@/state/navigationState.js';
 interface InterviewState {
 	templates: InterviewTemplate[];
 	sessions: InterviewSession[];
+	documents: SavedDocument[];
 	activeSession: InterviewSession | null;
 	loading: boolean;
 	submitting: boolean;
@@ -25,6 +28,7 @@ interface InterviewState {
 const state = reactive<InterviewState>({
 	templates: [],
 	sessions: [],
+	documents: [],
 	activeSession: null,
 	loading: false,
 	submitting: false,
@@ -61,12 +65,14 @@ export async function loadInterviewData(): Promise<void> {
 	state.error = null;
 	try {
 		const service = await getInterviewService();
-		const [templates, sessions] = await Promise.all([
+		const [templates, sessions, documents] = await Promise.all([
 			service.listTemplates(),
 			service.listSessions(),
+			service.listDocuments(),
 		]);
 		state.templates = templates;
 		state.sessions = sessions;
+		state.documents = documents;
 	} catch (err) {
 		state.error = err instanceof Error ? err.message : String(err);
 	} finally {
@@ -339,6 +345,60 @@ export async function summarizeResumeContext(
 	return service.summarizeResumeContext(resumeContext, { onContentDelta });
 }
 
+export async function saveLibraryDocument(options: {
+	id?: string;
+	kind: SavedDocumentKind;
+	title?: string;
+	content: string;
+}): Promise<SavedDocument | null> {
+	state.error = null;
+	try {
+		const service = await getInterviewService();
+		const saved = await service.saveDocument(options);
+		const idx = state.documents.findIndex(
+			(d) => d.id === saved.id && d.kind === saved.kind,
+		);
+		if (idx >= 0) {
+			state.documents[idx] = saved;
+		} else {
+			state.documents.unshift(saved);
+		}
+		state.documents.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+		return saved;
+	} catch (err) {
+		state.error = err instanceof Error ? err.message : String(err);
+		return null;
+	}
+}
+
+export async function deleteLibraryDocument(
+	kind: SavedDocumentKind,
+	id: string,
+): Promise<void> {
+	state.error = null;
+	try {
+		const service = await getInterviewService();
+		await service.deleteDocument(kind, id);
+		state.documents = state.documents.filter((d) => !(d.kind === kind && d.id === id));
+	} catch (err) {
+		state.error = err instanceof Error ? err.message : String(err);
+	}
+}
+
+export async function suggestLibraryDocumentTitle(
+	kind: SavedDocumentKind,
+	content: string,
+): Promise<string | null> {
+	state.error = null;
+	try {
+		const service = await getInterviewService();
+		return await service.suggestDocumentTitle(kind, content);
+	} catch (err) {
+		state.error = err instanceof Error ? err.message : String(err);
+		return null;
+	}
+}
+
 export function useInterviewState() {
 	return {
 		state: readonly(state),
@@ -356,5 +416,8 @@ export function useInterviewState() {
 		exportSessionMarkdown,
 		summarizeJobDescription,
 		summarizeResumeContext,
+		saveLibraryDocument,
+		deleteLibraryDocument,
+		suggestLibraryDocumentTitle,
 	};
 }

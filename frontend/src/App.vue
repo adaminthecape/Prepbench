@@ -14,6 +14,7 @@ import { useThemeState } from '@/state/themeState.js';
 import ChatView from '@/views/ChatView.vue';
 import HomeView from '@/views/HomeView.vue';
 import InterviewView from '@/views/InterviewView.vue';
+import LibraryView from '@/views/LibraryView.vue';
 import ScorecardView from '@/views/ScorecardView.vue';
 import SettingsView from '@/views/SettingsView.vue';
 import VoiceModelTestView from '@/views/VoiceModelTestView.vue';
@@ -38,6 +39,7 @@ useThemeState();
 
 const VIEW_LABELS: Record<ActiveView, { label: string; icon: BottomNavBreadcrumbItem['icon'] }> = {
 	home: { label: 'Home', icon: 'file' },
+	library: { label: 'Library', icon: 'folder-open' },
 	interview: { label: 'Mock Interview', icon: 'mic' },
 	scorecard: { label: 'Scorecard', icon: 'check' },
 	chat: { label: 'AI Chat', icon: 'assistant' },
@@ -142,6 +144,10 @@ onMounted(() => {
 			:selected-integration-id="appState.selectedIntegrationId"
 			:selected-model="appState.selectedModel"
 			@navigate="handleNavigate"
+		/>
+		<LibraryView
+			v-else-if="activeView === 'library'"
+			:selected-model="appState.selectedModel"
 		/>
 		<InterviewView v-else-if="activeView === 'interview'" />
 		<ScorecardView v-else-if="activeView === 'scorecard'" />
