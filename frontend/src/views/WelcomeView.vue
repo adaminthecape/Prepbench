@@ -58,7 +58,7 @@ const HIGHLIGHTS: WelcomeHighlight[] = [
 				</UiHeading>
 				<p class="welcome-subtitle">
 					Your private space to prepare for interviews with realistic mock sessions,
-					AI-assisted coaching, and structured rubric feedback—all running locally-first on
+					AI-assisted coaching, and structured feedback—all running locally-first on
 					your terms.
 				</p>
 			</header>
