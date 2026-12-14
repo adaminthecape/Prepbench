@@ -294,6 +294,23 @@ describe('inline LFM tool call parsing', () => {
 		expect(parsedArgs.suggestedFraming).toContain('specific project');
 	});
 
+	it('repairs Llama inline tool calls where stringified arrays omit the closing quote after ]', () => {
+		const rawLlamaReply =
+			'{"name": "record_question_feedback", "parameters": {"questionIndex": "1", "question": "Tell me about one personal or work project you are most proud of. Why did it matter and what was the hardest part?", "score": "4", "strengths": "[""clear and concise answer""", ""good project choice""], "gaps": "[""could provide more details on technical challenges""], "suggestedFraming": "You could have also talked about the impact of the project, such as how it helped users or improved processes."}}';
+
+		const extracted = extractInlineToolCalls(rawLlamaReply, ['record_question_feedback']);
+		expect(extracted.content).toBe('');
+		expect(extracted.toolCalls).toHaveLength(1);
+		expect(extracted.toolCalls[0]?.name).toBe('record_question_feedback');
+
+		const parsedArgs = JSON.parse(extracted.toolCalls[0]!.arguments) as Record<string, unknown>;
+		expect(parsedArgs.questionIndex).toBe('1');
+		expect(parsedArgs.score).toBe('4');
+		expect(parsedArgs.strengths).toEqual(['clear and concise answer', 'good project choice']);
+		expect(parsedArgs.gaps).toEqual(['could provide more details on technical challenges']);
+		expect(parsedArgs.suggestedFraming).toContain('impact of the project');
+	});
+
 	it('does not strip bare JSON objects when tool name is not in allowedToolNames', () => {
 		const prose = 'Example config: {"name": "not_a_tool", "parameters": {"a": 1}}';
 		const extracted = extractInlineToolCalls(prose, ['record_question_feedback']);

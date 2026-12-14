@@ -303,15 +303,23 @@ export function parseLooseStringArray(raw: string): string[] {
 
 /**
  * Repairs common malformed JSON produced by Llama 3.1/3.2 models when emitting inline tool calls:
- * 1. Stringified arrays with broken double-quotes like `"strengths": "[\""a\"", \""b\""]"`
- *    are converted into proper JSON arrays `["a", "b"]`.
+ * 1. Stringified or malformed arrays with broken double-quotes (with or without a closing quote
+ *    after `]`, e.g. `"strengths": "[""a""", ""b""],"`) are converted into proper JSON arrays.
  * 2. Stray unescaped `"` inside string values are escaped.
  */
 function repairMalformedToolJson(raw: string): string {
-	// Pass 1: Repair `"key": "[...]"` stringified-array properties (where `]"` is followed by `,` or `}`).
+	// Pass 1: Repair `"key": "[...]"` / `"key": "[...]` / `"key": [...]` array properties.
 	const repairedArrays = raw.replace(
-		/(:\s*)"(\[[\s\S]*?\])"(?=\s*[,}])/g,
+		/(:\s*)"?(\[[\s\S]*?\])"?(?=\s*(?:,\s*"[A-Za-z_][A-Za-z0-9_]*"\s*:|\}))/g,
 		(_match, colonPrefix: string, arrayText: string) => {
+			try {
+				const parsed = parseJson(arrayText, 'Tool array argument');
+				if (Array.isArray(parsed)) {
+					return `${colonPrefix}${JSON.stringify(parsed)}`;
+				}
+			} catch {
+				// Fall through to loose string-array extraction
+			}
 			const items = parseLooseStringArray(arrayText);
 			return `${colonPrefix}${JSON.stringify(items)}`;
 		},
