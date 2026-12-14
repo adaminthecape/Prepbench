@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue';
+import DeleteButton from '@/components/common/DeleteButton.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 
 const props = defineProps<{
@@ -17,7 +17,6 @@ const emit = defineEmits<{
 
 const newKey = ref('');
 const newValue = ref('');
-const confirmClearOpen = ref(false);
 
 const entries = computed(() => Object.entries(props.data));
 
@@ -39,11 +38,6 @@ function handleEditExisting(key: string, value: unknown): void {
 	newKey.value = key;
 	newValue.value = formatValue(value);
 }
-
-function handleConfirmClear(): void {
-	confirmClearOpen.value = false;
-	emit('clear');
-}
 </script>
 
 <template>
@@ -52,13 +46,14 @@ function handleConfirmClear(): void {
 			<p class="help-text">
 				Key-value store shared across tasks and agents in this category.
 			</p>
-			<UiButton
-				variant="danger"
-				size="sm"
-				icon="trash"
+			<DeleteButton
 				label="Clear Data"
+				confirm-title="Clear Category Data"
+				confirm-message="Are you sure you want to clear all key-value entries for this category?"
+				confirm-label="Clear Data"
+				:loading="saving"
 				:disabled="disabled || saving || entries.length === 0"
-				@click="confirmClearOpen = true"
+				@confirm="emit('clear')"
 			/>
 		</div>
 
@@ -78,14 +73,15 @@ function handleConfirmClear(): void {
 						:disabled="disabled || saving"
 						@click="handleEditExisting(key, value)"
 					/>
-					<UiButton
-						variant="danger"
-						size="sm"
-						icon="trash"
+					<DeleteButton
 						tooltip="Delete entry"
 						aria-label="Delete entry"
+						confirm-title="Delete Entry"
+						:confirm-message="`Delete entry &quot;${key}&quot;? This action cannot be undone.`"
+						confirm-label="Delete"
+						:loading="saving"
 						:disabled="disabled || saving"
-						@click="emit('removeKey', key)"
+						@confirm="emit('removeKey', key)"
 					/>
 				</div>
 			</li>
@@ -114,18 +110,6 @@ function handleConfirmClear(): void {
 				@click="handleAddOrUpdate"
 			/>
 		</div>
-
-		<ConfirmDialog
-			:open="confirmClearOpen"
-			title="Clear Category Data"
-			message="Are you sure you want to clear all key-value entries for this category?"
-			confirm-label="Clear Data"
-			cancel-label="Cancel"
-			destructive
-			:loading="saving"
-			@confirm="handleConfirmClear"
-			@cancel="confirmClearOpen = false"
-		/>
 	</div>
 </template>
 

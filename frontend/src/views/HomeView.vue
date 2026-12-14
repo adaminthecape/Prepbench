@@ -10,6 +10,7 @@ import {
 	startInterview,
 	useInterviewState,
 } from '@/state/interviewState.js';
+import DeleteButton from '@/components/common/DeleteButton.vue';
 import UiBadge from '@/components/ui/UiBadge.vue';
 import UiBanner from '@/components/ui/UiBanner.vue';
 import UiButton from '@/components/ui/UiButton.vue';
@@ -210,12 +211,13 @@ onMounted(() => {
 						>
 							{{ session.status === 'completed' ? 'Scorecard' : 'Resume' }}
 						</UiButton>
-						<UiButton
-							variant="ghost"
-							size="sm"
-							icon="trash"
+						<DeleteButton
 							aria-label="Delete session"
-							@click="void deleteSession(session.id)"
+							tooltip="Delete session"
+							confirm-title="Delete Interview Session"
+							:confirm-message="`Delete ${session.templateName} (${session.role})? This action cannot be undone.`"
+							confirm-label="Delete"
+							@confirm="void deleteSession(session.id)"
 						/>
 					</div>
 				</UiCard>

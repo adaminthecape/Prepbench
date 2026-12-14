@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import AppIcon from '@/components/common/AppIcon.vue';
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue';
+import DeleteButton from '@/components/common/DeleteButton.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 
 const props = defineProps<{
@@ -17,7 +17,6 @@ const emit = defineEmits<{
 }>();
 
 const draft = ref('');
-const confirmClearOpen = ref(false);
 
 watch(
 	() => props.template,
@@ -35,11 +34,6 @@ function handleSave(): void {
 
 function handleReset(): void {
 	draft.value = props.template;
-}
-
-function handleConfirmClear(): void {
-	confirmClearOpen.value = false;
-	emit('clear');
 }
 </script>
 
@@ -81,27 +75,16 @@ function handleConfirmClear(): void {
 				</span>
 			</div>
 
-			<UiButton
-				variant="danger"
-				size="sm"
-				icon="trash"
+			<DeleteButton
 				label="Clear Template"
+				confirm-title="Clear Category Template"
+				confirm-message="Are you sure you want to clear the Markdown template for this category? Existing task instances will not be affected."
+				confirm-label="Clear Template"
+				:loading="saving"
 				:disabled="disabled || saving || !template"
-				@click="confirmClearOpen = true"
+				@confirm="emit('clear')"
 			/>
 		</div>
-
-		<ConfirmDialog
-			:open="confirmClearOpen"
-			title="Clear Category Template"
-			message="Are you sure you want to clear the Markdown template for this category? Existing task instances will not be affected."
-			confirm-label="Clear Template"
-			cancel-label="Cancel"
-			destructive
-			:loading="saving"
-			@confirm="handleConfirmClear"
-			@cancel="confirmClearOpen = false"
-		/>
 	</div>
 </template>
 

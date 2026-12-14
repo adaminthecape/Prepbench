@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import type { Integration } from '@core/config/app-config.js';
 import type { IntegrationPayload } from '@/state/integrationState.js';
+import DeleteButton from '@/components/common/DeleteButton.vue';
 import IntegrationForm from '@/components/settings/IntegrationForm.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 
@@ -152,12 +153,13 @@ function handleRemove(id: string): void {
 							:disabled="loading"
 							@click="startEdit(id)"
 						/>
-						<UiButton
-							variant="danger"
-							size="sm"
+						<DeleteButton
 							label="Remove"
+							confirm-title="Remove Integration"
+							:confirm-message="`Remove integration &quot;${id}&quot;? This action cannot be undone.`"
+							confirm-label="Remove"
 							:disabled="loading"
-							@click="handleRemove(id)"
+							@confirm="handleRemove(id)"
 						/>
 					</div>
 				</template>

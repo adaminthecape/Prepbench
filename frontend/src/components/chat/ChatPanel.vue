@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DeepReadonly } from 'vue';
+import DeleteButton from '@/components/common/DeleteButton.vue';
 import ErrorBanner from '@/components/common/ErrorBanner.vue';
 import ChatComposer from '@/components/chat/ChatComposer.vue';
 import ChatMessageList from '@/components/chat/ChatMessageList.vue';
@@ -75,16 +76,17 @@ const emit = defineEmits<{
 					tooltip="Retry latest message"
 					@click="emit('retry')"
 				/>
-				<UiButton
+				<DeleteButton
 					v-if="messages.length > 0"
-					variant="ghost"
 					size="xs"
-					icon="trash"
 					:label="clearing ? 'Clearing...' : 'Clear'"
+					:loading="clearing"
 					:disabled="sending || clearing || loading"
 					tooltip="Clear chat history"
-					class="btn-clear-chat"
-					@click="emit('clear')"
+					confirm-title="Clear Chat History"
+					confirm-message="Are you sure you want to clear the chat history? This action cannot be undone."
+					confirm-label="Clear"
+					@confirm="emit('clear')"
 				/>
 			</div>
 		</div>
@@ -129,29 +131,5 @@ const emit = defineEmits<{
 	display: flex;
 	align-items: center;
 	gap: var(--space-xs);
-}
-
-.btn-clear-chat {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.3rem;
-	padding: 0.25rem 0.55rem;
-	border-radius: var(--radius-md);
-	border: 1px solid var(--border);
-	background: transparent;
-	color: var(--text);
-	font: inherit;
-	font-size: 0.78rem;
-	cursor: pointer;
-}
-
-.btn-clear-chat:hover:not(:disabled) {
-	border-color: var(--danger);
-	color: var(--danger);
-}
-
-.btn-clear-chat:disabled {
-	opacity: 0.5;
-	cursor: not-allowed;
 }
 </style>

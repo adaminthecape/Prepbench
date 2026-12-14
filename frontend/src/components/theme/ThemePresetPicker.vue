@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { resolveTheme, type SavedTheme, type ThemePreset } from '@core/config/theme.js';
 import UiBadge from '@/components/ui/UiBadge.vue';
+import DeleteButton from '@/components/common/DeleteButton.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiHeading from '@/components/ui/UiHeading.vue';
 import UiInput from '@/components/ui/UiInput.vue';
@@ -145,14 +146,15 @@ function handleSave(): void {
 					</div>
 				</UiButton>
 
-				<UiButton
-					variant="ghost"
-					size="sm"
-					icon="trash"
+				<DeleteButton
 					:disabled="disabled"
 					:aria-label="`Delete ${item.entry.label}`"
+					tooltip="Delete saved theme"
+					confirm-title="Delete Saved Theme"
+					:confirm-message="`Delete saved theme &quot;${item.entry.label}&quot;?`"
+					confirm-label="Delete"
 					class="delete-saved-btn"
-					@click="emit('deleteSaved', item.id)"
+					@confirm="emit('deleteSaved', item.id)"
 				/>
 			</div>
 		</div>
