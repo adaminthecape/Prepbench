@@ -141,20 +141,19 @@ const HIGHLIGHTS: WelcomeHighlight[] = [
 }
 
 .welcome-brand {
-	width: 5.25rem;
-	height: 5.25rem;
-	border-radius: var(--radius-lg);
-	background: var(--accent-bg);
-	border: 1px solid var(--accent-border);
-	overflow: hidden;
-	box-shadow: var(--card-shadow);
+	width: 7rem;
+	height: 7rem;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 }
 
 .welcome-logo {
 	display: block;
 	width: 100%;
 	height: 100%;
-	object-fit: cover;
+	object-fit: contain;
+	filter: drop-shadow(0 10px 20px color-mix(in srgb, var(--text-h) 16%, transparent));
 }
 
 .welcome-title :deep(.level-1) {
