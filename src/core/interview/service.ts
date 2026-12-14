@@ -32,8 +32,65 @@ export interface StartInterviewOptions {
 	onContentDelta?: (delta: string) => void;
 }
 
+const MAX_FOLLOW_UPS_PER_QUESTION = 2;
+
 function createTurnId(): string {
 	return `turn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function countFollowUpsForQuestion(session: InterviewSession, questionIndex: number): number {
+	return Math.max(
+		0,
+		session.turns.filter(
+			(t) => t.role === 'interviewer' && t.questionIndex === questionIndex,
+		).length - 1,
+	);
+}
+
+function advancePastExhaustedQuestion(session: InterviewSession): boolean {
+	const followUpsUsed = countFollowUpsForQuestion(session, session.currentQuestionIndex);
+	if (
+		followUpsUsed >= MAX_FOLLOW_UPS_PER_QUESTION &&
+		session.currentQuestionIndex < session.targetQuestions - 1
+	) {
+		session.currentQuestionIndex += 1;
+		session.currentStage =
+			session.currentQuestionIndex >= session.targetQuestions - 1 ? 'wrap_up' : 'core';
+		return true;
+	}
+	return false;
+}
+
+function withTransitionNudge(
+	history: ChatMessage[],
+	session: InterviewSession,
+	template: InterviewTemplate,
+	didAutoAdvance: boolean,
+): ChatMessage[] {
+	if (history.length === 0) return history;
+	const followUpsUsed = countFollowUpsForQuestion(session, session.currentQuestionIndex);
+	if (!didAutoAdvance && followUpsUsed === 0) {
+		return history;
+	}
+
+	const last = history[history.length - 1];
+	if (last.role !== 'user') return history;
+
+	const suggestedTopic = template.starterQuestions[session.currentQuestionIndex];
+	const cue = didAutoAdvance
+		? [
+				`[Interviewer cue: Move on to Question ${session.currentQuestionIndex + 1} of ${session.targetQuestions} on a NEW topic.`,
+				suggestedTopic ? `Suggested question/topic: "${suggestedTopic}".` : '',
+				`Do NOT repeat or rephrase your previous question.]`,
+			]
+				.filter(Boolean)
+				.join(' ')
+		: `[Interviewer cue: Do NOT repeat your previous question. Either advance to the next topic or ask a different angle.]`;
+
+	return [
+		...history.slice(0, -1),
+		{ ...last, content: `${last.content}\n\n${cue}` },
+	];
 }
 
 function createSessionId(): string {
@@ -72,6 +129,12 @@ export function buildInterviewerSystemPrompt(
 		? `\nCandidate Background / Resume Notes:\n${session.resumeContext.trim()}`
 		: '';
 
+	const followUpsOnCurrentQuestion = countFollowUpsForQuestion(
+		session,
+		session.currentQuestionIndex,
+	);
+	const followUpLimitReached = followUpsOnCurrentQuestion >= MAX_FOLLOW_UPS_PER_QUESTION;
+
 	return [
 		`You are an experienced technical/hiring interviewer conducting a realistic mock interview.`,
 		`Template: ${template.name} (${template.category})`,
@@ -79,6 +142,7 @@ export function buildInterviewerSystemPrompt(
 		`Total Questions Planned: ${session.targetQuestions}`,
 		`Current Question Index (0-based): ${session.currentQuestionIndex} (Question ${session.currentQuestionIndex + 1} of ${session.targetQuestions})`,
 		`Current Stage: ${session.currentStage}`,
+		`Follow-ups Used on Current Question: ${followUpsOnCurrentQuestion} of ${MAX_FOLLOW_UPS_PER_QUESTION} max`,
 		'',
 		`Interviewer Guidelines:`,
 		template.systemInstructions,
@@ -93,8 +157,13 @@ export function buildInterviewerSystemPrompt(
 					'',
 					`Tool Usage Rules:`,
 					`- Ask ONE clear question at a time and keep your spoken/written turns concise (suitable for text-to-speech).`,
+					`- Never repeat or rephrase a question you already asked in this conversation.`,
 					`- After the candidate answers a main question adequately, call \`record_question_feedback\` for that questionIndex.`,
-					`- If you need one brief follow-up before moving on, ask it in \`follow_up\` stage; otherwise call \`advance_question\` to move to the next questionIndex.`,
+					followUpLimitReached
+						? `- Follow-up limit reached (${MAX_FOLLOW_UPS_PER_QUESTION}/${MAX_FOLLOW_UPS_PER_QUESTION}) for Question ${session.currentQuestionIndex + 1}: do NOT ask another follow-up. Call \`record_question_feedback\` and immediately call \`advance_question\` to move to the next questionIndex (or \`complete_interview\` if this was the final question).`
+						: followUpsOnCurrentQuestion > 0
+							? `- You already asked ${followUpsOnCurrentQuestion} follow-up on Question ${session.currentQuestionIndex + 1}. Prefer calling \`advance_question\` to move to the next question; only ask one final follow-up if a critical detail is still missing, using a fresh question.`
+							: `- Prefer moving on once the candidate addresses the core question. Only ask a brief \`follow_up\` if the answer is genuinely incomplete or unclear (never more than 1–2 follow-ups per question).`,
 					`- Once the final question (${session.targetQuestions} of ${session.targetQuestions}) has been answered and evaluated, call \`complete_interview\` with rubricScores matching the rubric dimension IDs above, then deliver a warm closing remark.`,
 				]
 			: [
@@ -273,7 +342,13 @@ export class InterviewService {
 		session.updatedAt = localTimestamp();
 		await store.saveSession(session);
 
-		const history = toChatHistory(session.turns);
+		const didAutoAdvance = advancePastExhaustedQuestion(session);
+		const history = withTransitionNudge(
+			toChatHistory(session.turns),
+			session,
+			template,
+			didAutoAdvance,
+		);
 
 		const result = await this.host.chat<InterviewToolContext>(history, {
 			systemPrompt: buildInterviewerSystemPrompt(session, template),
@@ -328,7 +403,13 @@ export class InterviewService {
 		session.updatedAt = localTimestamp();
 		await store.saveSession(session);
 
-		const history = toChatHistory(session.turns);
+		const didAutoAdvance = advancePastExhaustedQuestion(session);
+		const history = withTransitionNudge(
+			toChatHistory(session.turns),
+			session,
+			template,
+			didAutoAdvance,
+		);
 
 		const result = await this.host.chat<InterviewToolContext>(history, {
 			systemPrompt: buildInterviewerSystemPrompt(session, template),

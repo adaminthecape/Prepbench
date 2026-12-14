@@ -361,4 +361,43 @@ describe('InterviewService', () => {
 		await new InterviewService(host2).submitAnswer(session.id, 'My next answer.');
 		expect(nextHistory.some((m) => m.content.includes('Focus on growth goals.'))).toBe(false);
 	});
+
+	it('caps follow-up questions at 2 per question even if model never calls advance_question', async () => {
+		const fs = createMemoryFs();
+		const prompts: string[] = [];
+		const histories: ChatMessage[][] = [];
+		let turn = 0;
+		const host: InterviewAppHost = {
+			async getTrackedFs() {
+				return fs;
+			},
+			async chat(history, options) {
+				turn += 1;
+				histories.push([...history]);
+				if (options?.systemPrompt) {
+					prompts.push(options.systemPrompt);
+				}
+				return { reply: `Turn ${turn}`, toolEvents: [], toolErrors: 0 };
+			},
+		};
+		const service = new InterviewService(host);
+		const session = await service.startSession({
+			templateId: 'behavioral-star',
+			targetQuestions: 3,
+		});
+
+		await service.submitAnswer(session.id, 'Answer 1');
+		await service.submitAnswer(session.id, 'Follow-up answer 1');
+		const afterThird = await service.submitAnswer(session.id, 'Follow-up answer 2');
+
+		expect(prompts[1]).toContain('Follow-ups Used on Current Question: 0 of 2 max');
+		expect(prompts[2]).toContain('Follow-ups Used on Current Question: 1 of 2 max');
+		// On the 3rd submission (after 2 follow-ups on Q1), service auto-advances to Q2 and nudges onto a new topic.
+		expect(prompts[3]).toContain('Question 2 of 3');
+		const lastUserMsg = histories[3][histories[3].length - 1];
+		expect(lastUserMsg.content).toContain('Move on to Question 2 of 3 on a NEW topic');
+		expect(lastUserMsg.content).toContain('Do NOT repeat or rephrase your previous question');
+		expect(afterThird.currentQuestionIndex).toBe(1);
+		expect(afterThird.currentStage).toBe('core');
+	});
 });

@@ -56,8 +56,28 @@ export const advanceQuestionTool = defineTool({
 	}),
 	async run(args, ctx: InterviewToolContext) {
 		const maxIdx = Math.max(0, ctx.session.targetQuestions - 1);
-		ctx.session.currentQuestionIndex = Math.min(args.nextQuestionIndex, maxIdx);
-		ctx.session.currentStage = args.nextStage;
+		const followUpsUsed = Math.max(
+			0,
+			ctx.session.turns.filter(
+				(t) =>
+					t.role === 'interviewer' &&
+					t.questionIndex === ctx.session.currentQuestionIndex,
+			).length - 1,
+		);
+
+		let nextIndex = Math.min(args.nextQuestionIndex, maxIdx);
+		let nextStage = args.nextStage;
+		if (
+			nextStage === 'follow_up' &&
+			nextIndex <= ctx.session.currentQuestionIndex &&
+			followUpsUsed >= 2
+		) {
+			nextIndex = Math.min(ctx.session.currentQuestionIndex + 1, maxIdx);
+			nextStage = nextIndex >= maxIdx ? 'wrap_up' : 'core';
+		}
+
+		ctx.session.currentQuestionIndex = nextIndex;
+		ctx.session.currentStage = nextStage;
 		return {
 			ok: true,
 			currentQuestionIndex: ctx.session.currentQuestionIndex,
