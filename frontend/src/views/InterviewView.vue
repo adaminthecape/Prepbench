@@ -65,17 +65,23 @@ function handleKeydown(event: KeyboardEvent): void {
 	}
 }
 
+async function scrollFeedToBottom(): Promise<void> {
+	await nextTick();
+	if (feedRef.value) {
+		feedRef.value.scrollTop = feedRef.value.scrollHeight;
+	}
+}
+
 watch(
-	() => [session.value?.turns.length, state.streamingReply, state.submitting],
-	async () => {
-		await nextTick();
-		if (feedRef.value) {
-			feedRef.value.scrollTop = feedRef.value.scrollHeight;
-		}
+	() => [session.value?.id, session.value?.turns.length, state.streamingReply, state.submitting],
+	() => {
+		void scrollFeedToBottom();
 	},
+	{ immediate: true },
 );
 
 onMounted(() => {
+	void scrollFeedToBottom();
 	timerId = setInterval(() => {
 		if (session.value?.status === 'in_progress') {
 			elapsedSeconds.value += 1;

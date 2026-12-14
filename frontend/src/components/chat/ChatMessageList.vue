@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch, type DeepReadonly } from 'vue';
+import { nextTick, onMounted, ref, watch, type DeepReadonly } from 'vue';
 import ChatMessage from '@/components/chat/ChatMessage.vue';
 import type { ChatMessageItem } from '@/state/chatState.js';
 
@@ -33,12 +33,20 @@ async function scrollToBottom(): Promise<void> {
 }
 
 watch(
-	() => props.messages.length,
-	() => {
-		void scrollToBottom();
+	() => [props.messages.length, props.loading] as const,
+	([, isLoading]) => {
+		if (!isLoading) {
+			void scrollToBottom();
+		}
 	},
 	{ immediate: true },
 );
+
+onMounted(() => {
+	if (!props.loading) {
+		void scrollToBottom();
+	}
+});
 
 watch(
 	() => {
