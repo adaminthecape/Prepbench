@@ -302,4 +302,46 @@ describe('InterviewService', () => {
 		expect(skipped.turns[1].content).toBe('Question 2');
 		expect(seenToolCounts).toEqual([0, 0]);
 	});
+
+	it('anchors requestHint to the latest interviewer question with a coaching system prompt', async () => {
+		const fs = createMemoryFs();
+		let calls = 0;
+		let hintHistory: ChatMessage[] = [];
+		let hintSystemPrompt = '';
+		const host: InterviewAppHost = {
+			async getTrackedFs() {
+				return fs;
+			},
+			async chat(history, options) {
+				calls += 1;
+				if (calls === 1) {
+					return { reply: 'Tell me about your teamwork style.', toolEvents: [], toolErrors: 0 };
+				}
+				if (calls === 2) {
+					return {
+						reply: 'What would you add regarding potential roles in the future?',
+						toolEvents: [],
+						toolErrors: 0,
+					};
+				}
+				hintHistory = [...history];
+				hintSystemPrompt = options?.systemPrompt ?? '';
+				return { reply: 'Focus on growth goals.', toolEvents: [], toolErrors: 0 };
+			},
+		};
+		const service = new InterviewService(host);
+		const session = await service.startSession({ templateId: 'recruiter-screen' });
+		await service.submitAnswer(session.id, 'I enjoy working with teams.');
+
+		const hint = await service.requestHint(session.id);
+
+		expect(hint).toBe('Focus on growth goals.');
+		expect(hintSystemPrompt).toContain('interview coach');
+		expect(hintSystemPrompt).not.toContain('Ask ONE clear question');
+		expect(hintHistory).toHaveLength(1);
+		expect(hintHistory[0].content).toContain(
+			'What would you add regarding potential roles in the future?',
+		);
+		expect(hintHistory[0].content).not.toContain('I enjoy working with teams.');
+	});
 });

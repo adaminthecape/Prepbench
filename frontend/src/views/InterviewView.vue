@@ -241,7 +241,7 @@ onUnmounted(() => {
 							:disabled="state.submitting"
 							@click="void skipToNextQuestion()"
 						>
-							Skip Question
+							Skip
 						</UiButton>
 					</div>
 					<UiButton
@@ -252,7 +252,7 @@ onUnmounted(() => {
 						:loading="state.submitting"
 						@click="void handleSubmit()"
 					>
-						Submit Answer
+						Answer
 					</UiButton>
 				</div>
 			</UiCard>

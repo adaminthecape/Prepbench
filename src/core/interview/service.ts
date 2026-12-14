@@ -417,20 +417,21 @@ export class InterviewService {
 			throw new AppError(`Template "${session.templateId}" not found.`, 'not_found');
 		}
 
-		const history: ChatMessage[] = [
-			...session.turns.map((t) => ({
-				role: (t.role === 'interviewer' ? 'assistant' : 'user') as 'assistant' | 'user',
-				content: t.content,
-			})),
-			{
-				role: 'user',
-				content:
-					'I am a bit stuck on the current question. Give me a short 2-sentence coaching hint on what structure or angle to consider, without giving away the whole answer.',
-			},
-		];
+		const lastInterviewerTurn = [...session.turns]
+			.reverse()
+			.find((t) => t.role === 'interviewer');
 
-		const result = await this.host.chat(history, {
-			systemPrompt: buildInterviewerSystemPrompt(session, template, { allowTools: false }),
+		const systemPrompt = [
+			`You are a concise interview coach helping a candidate prepare an answer for a ${session.role} (${session.seniority} level) ${template.name} interview.`,
+			'Give a short 2-sentence coaching hint on what structure or angle to consider for the exact question asked, without giving away the full answer or asking new interview questions.',
+		].join(' ');
+
+		const userPrompt = lastInterviewerTurn
+			? `Current interviewer question:\n"${lastInterviewerTurn.content.trim()}"\n\nI am a bit stuck on this question. Give me a short 2-sentence coaching hint on what structure or angle to consider, without giving away the whole answer.`
+			: 'I am a bit stuck on the current question. Give me a short 2-sentence coaching hint on what structure or angle to consider, without giving away the whole answer.';
+
+		const result = await this.host.chat([{ role: 'user', content: userPrompt }], {
+			systemPrompt,
 			onContentDelta: options?.onContentDelta,
 		});
 		return result.reply.trim();
