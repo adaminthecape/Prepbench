@@ -18,7 +18,7 @@ export interface BrowserApp {
 }
 
 /** Root IndexedDB key prefix for browser storage. Customize per app. */
-const BROWSER_APP_ROOT = 'app-template';
+const BROWSER_APP_ROOT = 'prepbench';
 const DEFAULT_BROWSER_INTEGRATION_ID = 'in-browser';
 
 /**
@@ -26,6 +26,7 @@ const DEFAULT_BROWSER_INTEGRATION_ID = 'in-browser';
  * when no valid `'in-browser'` integration is currently active.
  */
 export async function ensureDefaultBrowserIntegration(config: AppConfigStore): Promise<AppConfig> {
+	const hasSaved = await config.hasSaved();
 	const current = await config.get();
 	const existingInBrowser = Object.entries(current.integrations).find(
 		([, item]) => item.backend === 'in-browser',
@@ -41,10 +42,11 @@ export async function ensureDefaultBrowserIntegration(config: AppConfigStore): P
 
 	const defaultModel = LOCAL_MODEL_PRESETS[0]?.id ?? 'HuggingFaceTB/SmolLM2-135M-Instruct';
 	const integrationId = existingInBrowser?.[0] ?? DEFAULT_BROWSER_INTEGRATION_ID;
+	const baseIntegrations = hasSaved ? current.integrations : {};
 	const nextIntegrations = existingInBrowser
 		? current.integrations
 		: {
-				...current.integrations,
+				...baseIntegrations,
 				[integrationId]: {
 					backend: 'in-browser' as const,
 					base_url: '',

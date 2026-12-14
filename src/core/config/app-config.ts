@@ -195,6 +195,10 @@ export class AppConfigStore {
 	 * App config is NOT specific to any workspace. It contains a record of existing workspaces,
 	 * the selected workspace, the AI integrations, and other application-level settings.
 	 */
+	async hasSaved(): Promise<boolean> {
+		return (await this.settings.read()) !== null;
+	}
+
 	async get(): Promise<AppConfig> {
 		const saved = await this.settings.read();
 		const stored = saved === null ? {} : storedAppConfigSchema.parse(saved);

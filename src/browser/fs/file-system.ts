@@ -47,7 +47,7 @@ export class IndexedDbFileSystem implements FileSystemInterface {
 	private dbPromise: Promise<IDBDatabase> | null = null;
 
 	constructor(
-		root = 'waypoint',
+		root = 'prepbench',
 		private readonly dbName = DEFAULT_BROWSER_DB_NAME,
 		private readonly idbFactory: IDBFactory = globalThis.indexedDB,
 	) {
