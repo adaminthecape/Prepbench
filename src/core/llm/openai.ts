@@ -2,6 +2,10 @@ import OpenAI, { APIConnectionError, APIConnectionTimeoutError, APIError } from 
 import { PipelineError, errorCode } from '../utils/errors.js';
 import type { ThinkingLevel } from './thinking.js';
 import type { LlmBackend } from './backend.js';
+import {
+	createInlineToolCallStreamFilter,
+	extractInlineToolCalls,
+} from './inline-tool-calls.js';
 
 /** The only module that imports `openai`. The rest of the app talks to the model through these types. */
 
@@ -123,6 +127,7 @@ export async function readChatStream(
 	let reasoningTokens: number | null = null;
 	let sawChoice = false;
 	const partials = new Map<number, ToolCall>();
+	const streamFilter = createInlineToolCallStreamFilter(onContentDelta);
 
 	for await (const chunk of chunks) {
 		if (chunk.usage) {
@@ -135,7 +140,7 @@ export async function readChatStream(
 		sawChoice = true;
 		if (delta.content) {
 			content += delta.content;
-			onContentDelta?.(delta.content);
+			streamFilter.push(delta.content);
 		}
 		if ('reasoning' in delta && typeof delta.reasoning === 'string' && delta.reasoning !== '') {
 			reasoning = (reasoning ?? '') + delta.reasoning;
@@ -149,16 +154,29 @@ export async function readChatStream(
 		}
 	}
 
+	streamFilter.flush();
+
 	if (!sawChoice) {
 		throw new PipelineError('The AI provider returned an unexpected response.');
 	}
+
+	let toolCalls = [...partials.entries()]
+		.sort(([a], [b]) => a - b)
+		.map(([, call]) => call);
+
+	if (toolCalls.length === 0) {
+		const extracted = extractInlineToolCalls(content);
+		if (extracted.toolCalls.length > 0) {
+			content = extracted.content;
+			toolCalls = extracted.toolCalls;
+		}
+	}
+
 	return {
 		content,
 		reasoning,
 		reasoningTokens,
-		toolCalls: [...partials.entries()]
-			.sort(([a], [b]) => a - b)
-			.map(([, call]) => call),
+		toolCalls,
 	};
 }
 
