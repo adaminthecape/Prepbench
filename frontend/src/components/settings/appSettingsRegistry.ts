@@ -47,6 +47,13 @@ export const APP_SETTINGS_CATEGORIES: readonly CategorizedNavItem[] = [
 /** Granular searchable options mapped to their parent App Settings category. */
 export const APP_SETTINGS_SEARCH_ITEMS: readonly CategorizedSearchItem[] = [
 	{
+		id: 'easy-setup',
+		categoryId: 'ai',
+		label: 'Easy Setup',
+		description: 'View your active model, check device hardware readiness, and pick a recommended model.',
+		keywords: ['easy setup', 'hardware', 'webgpu', 'recommended', 'beginner', 'model'],
+	},
+	{
 		id: 'integration-list',
 		categoryId: 'ai',
 		label: 'AI Integrations',

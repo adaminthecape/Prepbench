@@ -3,10 +3,12 @@ import { computed, onMounted, watch } from 'vue';
 import AppSidebar from '@/components/sidebar/AppSidebar.vue';
 import BottomNavBar, { type BottomNavBreadcrumbItem } from '@/components/sidebar/BottomNavBar.vue';
 import DemoScreenshotButton from '@/components/common/DemoScreenshotButton.vue';
+import EasyAiSetupModal from '@/components/common/EasyAiSetupModal.vue';
 import UiAppShell from '@/components/ui/UiAppShell.vue';
 import { APP_META } from '@/config/appMeta.js';
 import { buildScreenshotLocationName, isDemoScreenshotEnabled } from '@/services/screenshot.js';
 import { useAppState } from '@/state/appState.js';
+import { useEasySetupState } from '@/state/easySetupState.js';
 import { useNavigationHistory } from '@/state/navigationHistory.js';
 import { useNavigationState, type ActiveView } from '@/state/navigationState.js';
 import { useSidebarShellState } from '@/state/sidebarShellState.js';
@@ -28,6 +30,7 @@ const {
 	state: appState,
 	initializeAppState,
 	selectIntegration,
+	addIntegration,
 	setIntegrationModel,
 	refreshModels,
 } = useAppState();
@@ -39,6 +42,11 @@ const {
 } = useSidebarShellState();
 useThemeState();
 const { showWelcome, completeWelcome } = useWelcomeState();
+const {
+	isOpen: easySetupOpen,
+	openEasySetup,
+	closeEasySetup,
+} = useEasySetupState();
 
 const VIEW_LABELS: Record<ActiveView, { label: string; icon: BottomNavBreadcrumbItem['icon'] }> = {
 	home: { label: 'Home', icon: 'file' },
@@ -101,6 +109,25 @@ function handleSelectHistory(index: number): void {
 	}
 }
 
+async function handleAddInBrowserIntegration(model: string): Promise<void> {
+	let id = 'in-browser';
+	if (appState.integrations[id]) {
+		let suffix = 2;
+		while (appState.integrations[`in-browser-${suffix}`]) {
+			suffix += 1;
+		}
+		id = `in-browser-${suffix}`;
+	}
+	await addIntegration({
+		id,
+		backend: 'in-browser',
+		base_url: '',
+		api_key_ref: '',
+		model,
+		select: true,
+	});
+}
+
 watch(
 	activeView,
 	(view) => {
@@ -146,6 +173,7 @@ onMounted(() => {
 				@select-integration="(id) => void selectIntegration(id)"
 				@select-model="(model) => void setIntegrationModel(model)"
 				@refresh-models="() => void refreshModels()"
+				@open-easy-setup="openEasySetup"
 			/>
 		</template>
 
@@ -184,6 +212,17 @@ onMounted(() => {
 		</template>
 
 		<template #overlays>
+			<EasyAiSetupModal
+				:open="easySetupOpen"
+				:integrations="appState.integrations"
+				:selected-integration-id="appState.selectedIntegrationId"
+				:selected-model="appState.selectedModel"
+				:disabled="appState.loading"
+				@close="closeEasySetup"
+				@select-integration="(id) => void selectIntegration(id)"
+				@select-model="(model) => void setIntegrationModel(model)"
+				@add-in-browser="(model) => void handleAddInBrowserIntegration(model)"
+			/>
 			<DemoScreenshotButton
 				v-if="showDemoScreenshot"
 				:location-name="screenshotLocationName"

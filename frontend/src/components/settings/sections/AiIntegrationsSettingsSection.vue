@@ -4,6 +4,7 @@ import type { IntegrationPayload, NewIntegrationInput } from '@/state/appState.j
 import IntegrationList from '@/components/settings/IntegrationList.vue';
 import IntegrationForm from '@/components/settings/IntegrationForm.vue';
 import AiQueueSettingsLink from '@/components/settings/AiQueueSettingsLink.vue';
+import UiButton from '@/components/ui/UiButton.vue';
 import UiCard from '@/components/ui/UiCard.vue';
 import UiHeading from '@/components/ui/UiHeading.vue';
 
@@ -26,11 +27,34 @@ const emit = defineEmits<{
 	remove: [id: string];
 	add: [payload: NewIntegrationInput];
 	openQueue: [];
+	openEasySetup: [];
 }>();
 </script>
 
 <template>
 	<div class="settings-section-stack">
+		<UiCard padding="md">
+			<section class="easy-setup-card" aria-labelledby="easy-setup-heading">
+				<div class="easy-setup-copy">
+					<UiHeading
+						id="easy-setup-heading"
+						:level="2"
+						subtitle="See your active AI model, check device readiness, and switch to a recommended built-in model in one click."
+					>
+						Easy Setup
+					</UiHeading>
+				</div>
+				<UiButton
+					variant="primary"
+					size="sm"
+					icon="generate"
+					@click="emit('openEasySetup')"
+				>
+					Open Easy Setup
+				</UiButton>
+			</section>
+		</UiCard>
+
 		<IntegrationList
 			:integrations="integrations"
 			:selected-integration-id="selectedIntegrationId"
@@ -67,5 +91,17 @@ const emit = defineEmits<{
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-sm);
+}
+
+.easy-setup-card {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: var(--space-md);
+}
+
+.easy-setup-copy {
+	flex: 1 1 260px;
 }
 </style>

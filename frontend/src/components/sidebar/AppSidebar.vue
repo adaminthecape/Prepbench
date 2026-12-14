@@ -42,6 +42,7 @@ const emit = defineEmits<{
 	selectIntegration: [id: string];
 	selectModel: [model: string];
 	refreshModels: [];
+	openEasySetup: [];
 }>();
 
 const navItems: readonly { id: ActiveView; label: string; icon: AppIconName }[] = [
@@ -96,6 +97,7 @@ const navItems: readonly { id: ActiveView; label: string; icon: AppIconName }[] 
 					@select-integration="(id) => emit('selectIntegration', id)"
 					@select-model="(model) => emit('selectModel', model)"
 					@refresh-models="emit('refreshModels')"
+					@open-easy-setup="emit('openEasySetup')"
 				/>
 				<UiButton
 					variant="secondary"

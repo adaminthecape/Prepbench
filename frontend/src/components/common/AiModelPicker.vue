@@ -17,6 +17,7 @@ const props = withDefaults(
 		ariaLabel?: string;
 		placement?: 'up' | 'down';
 		showRefresh?: boolean;
+		showEasySetup?: boolean;
 	}>(),
 	{
 		modelsLoading: false,
@@ -26,6 +27,7 @@ const props = withDefaults(
 		ariaLabel: 'AI model selection',
 		placement: 'down',
 		showRefresh: true,
+		showEasySetup: false,
 	},
 );
 
@@ -33,6 +35,7 @@ const emit = defineEmits<{
 	selectIntegration: [id: string];
 	selectModel: [model: string];
 	refreshModels: [];
+	openEasySetup: [];
 }>();
 
 const open = ref(false);
@@ -157,6 +160,20 @@ onUnmounted(() => {
 				@click="emit('refreshModels')"
 			>
 				<AppIcon name="reset" :class="{ spinning: modelsLoading }" />
+			</UiButton>
+
+			<UiButton
+				v-if="showEasySetup"
+				variant="ghost"
+				size="xs"
+				class="easy-setup-btn"
+				:disabled="disabled"
+				tooltip="Easy AI Setup"
+				:tooltip-position="placement === 'up' ? 'top' : 'bottom'"
+				aria-label="Easy AI Setup"
+				@click="emit('openEasySetup')"
+			>
+				<AppIcon name="generate" />
 			</UiButton>
 		</div>
 

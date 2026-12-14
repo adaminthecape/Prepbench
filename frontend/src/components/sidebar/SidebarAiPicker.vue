@@ -23,6 +23,7 @@ const emit = defineEmits<{
 	selectIntegration: [id: string];
 	selectModel: [model: string];
 	refreshModels: [];
+	openEasySetup: [];
 }>();
 </script>
 
@@ -38,9 +39,11 @@ const emit = defineEmits<{
 			:disabled="disabled"
 			placement="up"
 			aria-label="Global AI selection"
+			:show-easy-setup="true"
 			@select-integration="(id) => emit('selectIntegration', id)"
 			@select-model="(model) => emit('selectModel', model)"
 			@refresh-models="emit('refreshModels')"
+			@open-easy-setup="emit('openEasySetup')"
 		/>
 	</div>
 </template>

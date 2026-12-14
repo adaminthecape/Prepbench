@@ -21,6 +21,7 @@ import {
 	type IntegrationPayload,
 	type NewIntegrationInput,
 } from '@/state/appState.js';
+import { openEasySetup } from '@/state/easySetupState.js';
 import { useNavigationState } from '@/state/navigationState.js';
 import { useSidebarShellState } from '@/state/sidebarShellState.js';
 import { useSttState } from '@/state/sttState.js';
@@ -205,6 +206,7 @@ const headerActions = computed<PageHeaderAction[]>(() => [
 				@update="handleUpdateIntegration"
 				@remove="handleRemoveIntegration"
 				@add="handleAddIntegration"
+				@open-easy-setup="openEasySetup"
 			/>
 
 			<SpeechSettingsSection
