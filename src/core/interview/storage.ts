@@ -198,7 +198,12 @@ export function formatSessionMarkdown(session: InterviewSession): string {
 
 	lines.push('## Transcript', '');
 	for (const turn of session.turns) {
-		const speaker = turn.role === 'interviewer' ? 'Interviewer' : 'Candidate';
+		const speaker =
+			turn.role === 'interviewer'
+				? 'Interviewer'
+				: turn.role === 'hint'
+					? 'Hint'
+					: 'Candidate';
 		lines.push(`**${speaker}** *(Q${turn.questionIndex + 1} · ${turn.stage})*:`, turn.content, '');
 	}
 

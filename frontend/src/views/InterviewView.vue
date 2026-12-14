@@ -12,6 +12,7 @@ import {
 	useInterviewState,
 } from '@/state/interviewState.js';
 import { navigateTo } from '@/state/navigationState.js';
+import AppIcon from '@/components/common/AppIcon.vue';
 import MarkdownViewer from '@/components/common/MarkdownViewer.vue';
 import VoiceTextInput from '@/components/speech/VoiceTextInput.vue';
 import UiBadge from '@/components/ui/UiBadge.vue';
@@ -154,14 +155,6 @@ onUnmounted(() => {
 				@dismiss="clearInterviewError"
 			/>
 
-			<UiBanner
-				v-if="state.hintText"
-				variant="info"
-				icon="bullseye"
-				title="Coaching Hint"
-				:message="state.hintText"
-			/>
-
 			<div ref="feedRef" class="transcript-feed" role="log" aria-live="polite">
 				<article
 					v-for="turn in session.turns"
@@ -170,7 +163,15 @@ onUnmounted(() => {
 					:class="turn.role"
 				>
 					<div class="turn-header">
-						<UiBadge :variant="turn.role === 'interviewer' ? 'accent' : 'default'">
+						<UiBadge
+							v-if="turn.role === 'hint'"
+							variant="accent"
+							class="turn-hint-badge"
+						>
+							<AppIcon name="bullseye" />
+							<span>Hint</span>
+						</UiBadge>
+						<UiBadge v-else :variant="turn.role === 'interviewer' ? 'accent' : 'default'">
 							{{ turn.role === 'interviewer' ? 'Interviewer' : 'You' }}
 						</UiBadge>
 						<span class="turn-meta">Q{{ turn.questionIndex + 1 }} · {{ turn.stage }}</span>
@@ -328,6 +329,19 @@ onUnmounted(() => {
 .turn-card.candidate {
 	border-color: var(--accent-border);
 	background: var(--accent-bg);
+}
+
+.turn-card.hint {
+	border-style: dashed;
+	border-color: var(--accent-border);
+	border-left: 3px solid var(--accent);
+	background: color-mix(in srgb, var(--accent) 10%, var(--code-bg));
+}
+
+.turn-hint-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
 }
 
 .turn-header {

@@ -35,7 +35,7 @@ export type InterviewTemplate = z.infer<typeof InterviewTemplateSchema>;
 
 export const InterviewTurnSchema = z.object({
 	id: z.string().min(1),
-	role: z.enum(['interviewer', 'candidate']),
+	role: z.enum(['interviewer', 'candidate', 'hint']),
 	content: z.string(),
 	timestamp: z.string().min(1),
 	stage: InterviewStageSchema,

@@ -18,7 +18,6 @@ interface InterviewState {
 	loading: boolean;
 	submitting: boolean;
 	streamingReply: string;
-	hintText: string | null;
 	error: string | null;
 	autoSpeak: boolean;
 }
@@ -30,7 +29,6 @@ const state = reactive<InterviewState>({
 	loading: false,
 	submitting: false,
 	streamingReply: '',
-	hintText: null,
 	error: null,
 	autoSpeak: true,
 });
@@ -82,7 +80,6 @@ export async function startInterview(
 	stopSpeaking();
 	state.submitting = true;
 	state.streamingReply = '';
-	state.hintText = null;
 	state.error = null;
 	try {
 		const service = await getInterviewService();
@@ -111,7 +108,6 @@ export async function openSession(sessionId: string): Promise<void> {
 	stopSpeaking();
 	state.loading = true;
 	state.error = null;
-	state.hintText = null;
 	try {
 		const service = await getInterviewService();
 		const session = await service.getSession(sessionId);
@@ -135,7 +131,6 @@ export async function submitAnswer(answerText: string): Promise<boolean> {
 	stopSpeaking();
 	state.submitting = true;
 	state.streamingReply = '';
-	state.hintText = null;
 	state.error = null;
 
 	// Immediately reflect the user's answer in the chat history before awaiting the model.
@@ -194,7 +189,6 @@ export async function retryLastMessage(): Promise<boolean> {
 	stopSpeaking();
 	state.submitting = true;
 	state.streamingReply = '';
-	state.hintText = null;
 	state.error = null;
 	state.activeSession = {
 		...state.activeSession,
@@ -231,7 +225,6 @@ export async function skipToNextQuestion(): Promise<boolean> {
 	stopSpeaking();
 	state.submitting = true;
 	state.streamingReply = '';
-	state.hintText = null;
 	state.error = null;
 	try {
 		const service = await getInterviewService();
@@ -260,7 +253,9 @@ export async function requestHint(): Promise<void> {
 	state.error = null;
 	try {
 		const service = await getInterviewService();
-		state.hintText = await service.requestHint(state.activeSession.id);
+		const updated = await service.requestHint(state.activeSession.id);
+		state.activeSession = updated;
+		upsertSessionInList(updated);
 	} catch (err) {
 		state.error = err instanceof Error ? err.message : String(err);
 	} finally {

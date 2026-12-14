@@ -40,6 +40,15 @@ function createSessionId(): string {
 	return `int_${instanceIdFromDate()}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function toChatHistory(turns: readonly InterviewTurn[]): ChatMessage[] {
+	return turns
+		.filter((t) => t.role === 'interviewer' || t.role === 'candidate')
+		.map((t) => ({
+			role: t.role === 'interviewer' ? 'assistant' : 'user',
+			content: t.content,
+		}));
+}
+
 export function buildInterviewerSystemPrompt(
 	session: InterviewSession,
 	template: InterviewTemplate,
@@ -264,10 +273,7 @@ export class InterviewService {
 		session.updatedAt = localTimestamp();
 		await store.saveSession(session);
 
-		const history: ChatMessage[] = session.turns.map((t) => ({
-			role: t.role === 'interviewer' ? 'assistant' : 'user',
-			content: t.content,
-		}));
+		const history = toChatHistory(session.turns);
 
 		const result = await this.host.chat<InterviewToolContext>(history, {
 			systemPrompt: buildInterviewerSystemPrompt(session, template),
@@ -322,10 +328,7 @@ export class InterviewService {
 		session.updatedAt = localTimestamp();
 		await store.saveSession(session);
 
-		const history: ChatMessage[] = session.turns.map((t) => ({
-			role: t.role === 'interviewer' ? 'assistant' : 'user',
-			content: t.content,
-		}));
+		const history = toChatHistory(session.turns);
 
 		const result = await this.host.chat<InterviewToolContext>(history, {
 			systemPrompt: buildInterviewerSystemPrompt(session, template),
@@ -375,10 +378,7 @@ export class InterviewService {
 		await store.saveSession(session);
 
 		const history: ChatMessage[] = [
-			...session.turns.map((t) => ({
-				role: (t.role === 'interviewer' ? 'assistant' : 'user') as 'assistant' | 'user',
-				content: t.content,
-			})),
+			...toChatHistory(session.turns),
 			{
 				role: 'user',
 				content: `Please skip the previous question and ask Question ${session.currentQuestionIndex + 1} of ${session.targetQuestions} now.`,
@@ -406,7 +406,7 @@ export class InterviewService {
 	async requestHint(
 		sessionId: string,
 		options?: { onContentDelta?: (delta: string) => void },
-	): Promise<string> {
+	): Promise<InterviewSession> {
 		const { store } = await this.getStore();
 		const session = await store.getSession(sessionId);
 		if (!session) {
@@ -422,19 +422,31 @@ export class InterviewService {
 			.find((t) => t.role === 'interviewer');
 
 		const systemPrompt = [
-			`You are a concise interview coach helping a candidate prepare an answer for a ${session.role} (${session.seniority} level) ${template.name} interview.`,
-			'Give a short 2-sentence coaching hint on what structure or angle to consider for the exact question asked, without giving away the full answer or asking new interview questions.',
+			`You are a helpful career coach speaking directly to the job candidate (using "you").`,
+			`The user is the candidate being interviewed for a ${session.role} (${session.seniority} level) ${template.name} interview.`,
+			'Give them 2 short sentences of advice on how to answer the question they were just asked, without writing the full answer or referring to "the candidate" in the third person.',
 		].join(' ');
 
 		const userPrompt = lastInterviewerTurn
-			? `Current interviewer question:\n"${lastInterviewerTurn.content.trim()}"\n\nI am a bit stuck on this question. Give me a short 2-sentence coaching hint on what structure or angle to consider, without giving away the whole answer.`
-			: 'I am a bit stuck on the current question. Give me a short 2-sentence coaching hint on what structure or angle to consider, without giving away the whole answer.';
+			? `The interviewer just asked me:\n"${lastInterviewerTurn.content.trim()}"\n\nI am the candidate and I am stuck on how to answer. Give me a short 2-sentence hint (addressing me as "you") on what structure or angle to use in my answer, without giving away the full answer.`
+			: 'I am the candidate and I am stuck on the current question. Give me a short 2-sentence hint (addressing me as "you") on what structure or angle to use in my answer, without giving away the full answer.';
 
 		const result = await this.host.chat([{ role: 'user', content: userPrompt }], {
 			systemPrompt,
 			onContentDelta: options?.onContentDelta,
 		});
-		return result.reply.trim();
+
+		session.turns.push({
+			id: createTurnId(),
+			role: 'hint',
+			content: result.reply.trim(),
+			timestamp: localTimestamp(),
+			stage: session.currentStage,
+			questionIndex: session.currentQuestionIndex,
+		});
+		session.updatedAt = localTimestamp();
+
+		return store.saveSession(session);
 	}
 
 	async finishSession(
@@ -455,10 +467,7 @@ export class InterviewService {
 		}
 
 		const history: ChatMessage[] = [
-			...session.turns.map((t) => ({
-				role: (t.role === 'interviewer' ? 'assistant' : 'user') as 'assistant' | 'user',
-				content: t.content,
-			})),
+			...toChatHistory(session.turns),
 			{
 				role: 'user',
 				content:

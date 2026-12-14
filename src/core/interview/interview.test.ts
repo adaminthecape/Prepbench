@@ -333,15 +333,32 @@ describe('InterviewService', () => {
 		const session = await service.startSession({ templateId: 'recruiter-screen' });
 		await service.submitAnswer(session.id, 'I enjoy working with teams.');
 
-		const hint = await service.requestHint(session.id);
+		const updated = await service.requestHint(session.id);
 
-		expect(hint).toBe('Focus on growth goals.');
-		expect(hintSystemPrompt).toContain('interview coach');
+		const hintTurn = updated.turns[updated.turns.length - 1];
+		expect(hintTurn.role).toBe('hint');
+		expect(hintTurn.content).toBe('Focus on growth goals.');
+		expect(hintSystemPrompt).toContain('career coach speaking directly to the job candidate');
 		expect(hintSystemPrompt).not.toContain('Ask ONE clear question');
 		expect(hintHistory).toHaveLength(1);
 		expect(hintHistory[0].content).toContain(
 			'What would you add regarding potential roles in the future?',
 		);
+		expect(hintHistory[0].content).toContain('I am the candidate');
 		expect(hintHistory[0].content).not.toContain('I enjoy working with teams.');
+
+		// Subsequent turns should omit the hint turn from LLM chat history.
+		let nextHistory: ChatMessage[] = [];
+		const host2: InterviewAppHost = {
+			async getTrackedFs() {
+				return fs;
+			},
+			async chat(history) {
+				nextHistory = [...history];
+				return { reply: 'Next question.', toolEvents: [], toolErrors: 0 };
+			},
+		};
+		await new InterviewService(host2).submitAnswer(session.id, 'My next answer.');
+		expect(nextHistory.some((m) => m.content.includes('Focus on growth goals.'))).toBe(false);
 	});
 });
