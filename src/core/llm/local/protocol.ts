@@ -69,10 +69,12 @@ function formatLocalTools(tools: readonly ToolDefinition[]): string {
 		const required = Array.isArray(params.required)
 			? new Set(params.required.filter((item): item is string => typeof item === 'string'))
 			: new Set<string>();
-		const argList = props.map((name) => (required.has(name) ? `${name}*` : name)).join(', ');
+		const argList = props
+			.map((name) => (required.has(name) ? `${name} (required)` : name))
+			.join(', ');
 		return `- ${tool.name}(${argList}): ${tool.description}`;
 	});
-	return ['Available tools (* = required):', ...lines].join('\n');
+	return ['Available tools:', ...lines].join('\n');
 }
 
 /**
@@ -162,7 +164,8 @@ export function parseLocalReply(
 	const json = firstJsonObject(TOOL_KEY_PREFIX + generated);
 	const parsed = json === null ? undefined : parseOrUndefined(json);
 	if (!isRecord(parsed)) {
-		return { content: generated.trim(), toolCalls: [] };
+		const partial = partialReplyText(generated).trim();
+		return { content: partial || generated.trim(), toolCalls: [] };
 	}
 
 	const tool = parsed.tool;

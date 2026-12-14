@@ -71,6 +71,18 @@ describe('parseLocalReply', () => {
 		const reply = parseLocalReply('  just some text', TOOLS, 'call-1');
 		expect(reply).toEqual({ content: 'just some text', toolCalls: [] });
 	});
+
+	it('extracts reply text when the closing brace is missing', () => {
+		const reply = parseLocalReply(
+			'null, "reply": "Great answer! How do you feel about working in a team?"',
+			TOOLS,
+			'call-1',
+		);
+		expect(reply).toEqual({
+			content: 'Great answer! How do you feel about working in a team?',
+			toolCalls: [],
+		});
+	});
 });
 
 describe('partialReplyText', () => {
@@ -143,8 +155,8 @@ describe('toLocalMessages', () => {
 				},
 			],
 		);
-		expect(withTools[0]?.content).toContain('Available tools (* = required):');
-		expect(withTools[0]?.content).toContain('- add_tags(tags*): Adds metadata tags.');
+		expect(withTools[0]?.content).toContain('Available tools:');
+		expect(withTools[0]?.content).toContain('- add_tags(tags (required)): Adds metadata tags.');
 		expect(withTools[0]?.content).toContain('Reply with ONLY one JSON object');
 		expect(withTools[1]?.content).toContain('Reply with a tool only if I ask for a change');
 	});
