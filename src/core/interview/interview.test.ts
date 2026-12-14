@@ -5,9 +5,11 @@ import type { ChatOptions, ChatResult } from '../service/app-service.js';
 import type { ToolContext } from '../llm/tools/index.js';
 import {
 	BUILTIN_INTERVIEW_TEMPLATES,
+	estimateTokenCount,
 	formatSessionMarkdown,
 	InterviewService,
 	InterviewStore,
+	MAX_JOB_DESCRIPTION_TOKENS,
 	type InterviewAppHost,
 	type InterviewToolContext,
 } from './index.js';
@@ -399,5 +401,155 @@ describe('InterviewService', () => {
 		expect(lastUserMsg.content).toContain('Do NOT repeat or rephrase your previous question');
 		expect(afterThird.currentQuestionIndex).toBe(1);
 		expect(afterThird.currentStage).toBe('core');
+	});
+
+	it('keeps job descriptions at or under 250 tokens without an LLM extraction call', async () => {
+		const fs = createMemoryFs();
+		const chatCalls: string[] = [];
+		const shortJd = 'Build TypeScript APIs and Vue 3 interfaces for local-first apps.';
+		expect(estimateTokenCount(shortJd)).toBeLessThanOrEqual(MAX_JOB_DESCRIPTION_TOKENS);
+
+		const host: InterviewAppHost = {
+			async getTrackedFs() {
+				return fs;
+			},
+			async chat(history, options) {
+				chatCalls.push(options?.systemPrompt ?? '');
+				expect(history[0]?.content).toContain('greet me briefly');
+				return { reply: 'Hello! Tell me about your TypeScript experience.', toolEvents: [], toolErrors: 0 };
+			},
+		};
+
+		const service = new InterviewService(host);
+		const session = await service.startSession({
+			templateId: 'custom-jd',
+			jobDescription: `  ${shortJd}  `,
+		});
+
+		expect(chatCalls).toHaveLength(1);
+		expect(session.jobDescription).toBe(shortJd);
+		expect(chatCalls[0]).toContain(shortJd);
+	});
+
+	it('trims job descriptions over 250 tokens via an LLM call before starting the session', async () => {
+		const fs = createMemoryFs();
+		const calls: Array<{
+			history: readonly ChatMessage[];
+			systemPrompt?: string;
+			hasDeltaCallback: boolean;
+		}> = [];
+		const streamedDeltas: string[] = [];
+		const largeJd = 'We are seeking a Senior Platform Engineer to own distributed storage, observability, and API reliability. '.repeat(
+			15,
+		);
+		expect(estimateTokenCount(largeJd)).toBeGreaterThan(MAX_JOB_DESCRIPTION_TOKENS);
+
+		const extractedSummary =
+			'- Own distributed storage and API reliability\n- Build observability and incident response tooling';
+
+		const host: InterviewAppHost = {
+			async getTrackedFs() {
+				return fs;
+			},
+			async chat(history, options) {
+				calls.push({
+					history,
+					systemPrompt: options?.systemPrompt,
+					hasDeltaCallback: Boolean(options?.onContentDelta),
+				});
+				if (calls.length === 1) {
+					return { reply: extractedSummary, toolEvents: [], toolErrors: 0 };
+				}
+				options?.onContentDelta?.('Welcome! ');
+				return { reply: 'Welcome! Tell me about distributed storage.', toolEvents: [], toolErrors: 0 };
+			},
+		};
+
+		const service = new InterviewService(host);
+		const session = await service.startSession({
+			templateId: 'custom-jd',
+			jobDescription: largeJd,
+			onContentDelta: (delta) => streamedDeltas.push(delta),
+		});
+
+		expect(calls).toHaveLength(2);
+		expect(calls[0].hasDeltaCallback).toBe(false);
+		expect(calls[0].history[0]?.content).toContain(largeJd.trim());
+		expect(calls[1].hasDeltaCallback).toBe(true);
+		expect(calls[1].systemPrompt).toContain(extractedSummary);
+		expect(calls[1].systemPrompt).not.toContain('We are seeking a Senior Platform Engineer');
+		expect(session.jobDescription).toBe(extractedSummary);
+		expect(streamedDeltas).toEqual(['Welcome! ']);
+	});
+
+	it('falls back to the original job description if LLM extraction fails', async () => {
+		const fs = createMemoryFs();
+		const largeJd = 'Required: Kubernetes, Go, PostgreSQL, and multi-region failover design. '.repeat(25);
+		expect(estimateTokenCount(largeJd)).toBeGreaterThan(MAX_JOB_DESCRIPTION_TOKENS);
+
+		let callCount = 0;
+		const host: InterviewAppHost = {
+			async getTrackedFs() {
+				return fs;
+			},
+			async chat() {
+				callCount += 1;
+				if (callCount === 1) {
+					throw new Error('Transient extraction failure');
+				}
+				return { reply: 'Hello! Let us begin.', toolEvents: [], toolErrors: 0 };
+			},
+		};
+
+		const service = new InterviewService(host);
+		const session = await service.startSession({
+			templateId: 'custom-jd',
+			jobDescription: largeJd,
+		});
+
+		expect(callCount).toBe(2);
+		expect(session.jobDescription).toBe(largeJd.trim());
+	});
+
+	it('streams summary via summarizeJobDescription and respects skipJobDescriptionPreprocessing', async () => {
+		const fs = createMemoryFs();
+		const largeJd = 'Own distributed storage, telemetry, and multi-region failover. '.repeat(25);
+		const deltas: string[] = [];
+		const prompts: string[] = [];
+		let callCount = 0;
+
+		const host: InterviewAppHost = {
+			async getTrackedFs() {
+				return fs;
+			},
+			async chat(_history, options) {
+				callCount += 1;
+				if (options?.systemPrompt) {
+					prompts.push(options.systemPrompt);
+				}
+				if (callCount === 1) {
+					options?.onContentDelta?.('- Own storage');
+					options?.onContentDelta?.('\n- Own failover');
+					return { reply: '- Own storage\n- Own failover', toolEvents: [], toolErrors: 0 };
+				}
+				return { reply: 'Hello! Let us start.', toolEvents: [], toolErrors: 0 };
+			},
+		};
+
+		const service = new InterviewService(host);
+		const summary = await service.summarizeJobDescription(largeJd, {
+			onContentDelta: (d) => deltas.push(d),
+		});
+		expect(summary).toBe('- Own storage\n- Own failover');
+		expect(deltas).toEqual(['- Own storage', '\n- Own failover']);
+
+		const session = await service.startSession({
+			templateId: 'custom-jd',
+			jobDescription: largeJd,
+			skipJobDescriptionPreprocessing: true,
+		});
+		expect(callCount).toBe(2);
+		expect(session.jobDescription).toBe(largeJd.trim());
+		expect(prompts[1]).toContain(largeJd.trim());
 	});
 });

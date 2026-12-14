@@ -323,6 +323,22 @@ export function exportSessionMarkdown(sessionId?: string): void {
 	downloadTextFile(`mock-interview-${safeRole}-${target.id}.md`, md, 'text/markdown;charset=utf-8');
 }
 
+export async function summarizeJobDescription(
+	jobDescription: string,
+	onContentDelta?: (delta: string) => void,
+): Promise<string> {
+	const service = await getInterviewService();
+	return service.summarizeJobDescription(jobDescription, { onContentDelta });
+}
+
+export async function summarizeResumeContext(
+	resumeContext: string,
+	onContentDelta?: (delta: string) => void,
+): Promise<string> {
+	const service = await getInterviewService();
+	return service.summarizeResumeContext(resumeContext, { onContentDelta });
+}
+
 export function useInterviewState() {
 	return {
 		state: readonly(state),
@@ -338,5 +354,7 @@ export function useInterviewState() {
 		setAutoSpeak,
 		clearInterviewError,
 		exportSessionMarkdown,
+		summarizeJobDescription,
+		summarizeResumeContext,
 	};
 }

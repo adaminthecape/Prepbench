@@ -1,4 +1,11 @@
 import type { ChatMessage } from '../llm/openai.js';
+import {
+	DEFAULT_MAX_PASTE_TOKENS,
+	estimateTokenCount,
+	preprocessLongText,
+	summarizeLongText,
+	type SummarizeTextOptions,
+} from '../llm/text-trim.js';
 import type { ChatOptions, ChatResult } from '../service/app-service.js';
 import type { ToolContext } from '../llm/tools/index.js';
 import type { FileSystemInterface } from '../ports.js';
@@ -28,11 +35,52 @@ export interface StartInterviewOptions {
 	seniority?: Seniority;
 	targetQuestions?: number;
 	jobDescription?: string;
+	skipJobDescriptionPreprocessing?: boolean;
 	resumeContext?: string;
+	skipResumePreprocessing?: boolean;
 	onContentDelta?: (delta: string) => void;
 }
 
 const MAX_FOLLOW_UPS_PER_QUESTION = 2;
+export const MAX_JOB_DESCRIPTION_TOKENS = DEFAULT_MAX_PASTE_TOKENS;
+export const MAX_RESUME_TOKENS = DEFAULT_MAX_PASTE_TOKENS;
+export { estimateTokenCount };
+
+const JD_SUMMARY_OPTIONS: SummarizeTextOptions = {
+	label: 'job description',
+	maxTokens: MAX_JOB_DESCRIPTION_TOKENS,
+	instructions:
+		'Extract only the key responsibilities, required skills/qualifications, and notable domain context from the provided job description.',
+};
+
+const RESUME_SUMMARY_OPTIONS: SummarizeTextOptions = {
+	label: 'resume / CV',
+	maxTokens: MAX_RESUME_TOKENS,
+	instructions:
+		'Extract only the key roles, years of experience, core technical skills, and notable projects or achievements from the provided resume / CV.',
+};
+
+/**
+ * Trims a job description via an LLM call when it exceeds `MAX_JOB_DESCRIPTION_TOKENS`,
+ * extracting only the key responsibilities and requirements for use in interviewer prompts.
+ */
+export async function preprocessJobDescription(
+	host: InterviewAppHost,
+	jobDescription?: string,
+): Promise<string | undefined> {
+	return preprocessLongText(host, jobDescription, JD_SUMMARY_OPTIONS);
+}
+
+/**
+ * Trims resume / CV notes via an LLM call when they exceed `MAX_RESUME_TOKENS`,
+ * extracting only the key experience, skills, and projects for use in interviewer prompts.
+ */
+export async function preprocessResumeContext(
+	host: InterviewAppHost,
+	resumeContext?: string,
+): Promise<string | undefined> {
+	return preprocessLongText(host, resumeContext, RESUME_SUMMARY_OPTIONS);
+}
 
 function createTurnId(): string {
 	return `turn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -252,12 +300,39 @@ export class InterviewService {
 		return store.deleteSession(id);
 	}
 
+	async summarizeJobDescription(
+		jobDescription: string,
+		options?: { onContentDelta?: (delta: string) => void },
+	): Promise<string> {
+		return summarizeLongText(this.host, jobDescription, {
+			...JD_SUMMARY_OPTIONS,
+			onContentDelta: options?.onContentDelta,
+		});
+	}
+
+	async summarizeResumeContext(
+		resumeContext: string,
+		options?: { onContentDelta?: (delta: string) => void },
+	): Promise<string> {
+		return summarizeLongText(this.host, resumeContext, {
+			...RESUME_SUMMARY_OPTIONS,
+			onContentDelta: options?.onContentDelta,
+		});
+	}
+
 	async startSession(options: StartInterviewOptions): Promise<InterviewSession> {
 		const { store, fs } = await this.getStore();
 		const template = await store.getTemplate(options.templateId);
 		if (!template) {
 			throw new AppError(`Interview template "${options.templateId}" not found.`, 'not_found');
 		}
+
+		const jobDescription = options.skipJobDescriptionPreprocessing
+			? options.jobDescription?.trim() || undefined
+			: await preprocessJobDescription(this.host, options.jobDescription);
+		const resumeContext = options.skipResumePreprocessing
+			? options.resumeContext?.trim() || undefined
+			: await preprocessResumeContext(this.host, options.resumeContext);
 
 		const now = localTimestamp();
 		const session: InterviewSession = {
@@ -270,8 +345,8 @@ export class InterviewService {
 			currentQuestionIndex: 0,
 			currentStage: 'intro',
 			status: 'in_progress',
-			jobDescription: options.jobDescription?.trim() || undefined,
-			resumeContext: options.resumeContext?.trim() || undefined,
+			jobDescription,
+			resumeContext,
 			turns: [],
 			questionFeedback: [],
 			createdAt: now,

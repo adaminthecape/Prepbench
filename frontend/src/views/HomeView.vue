@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import type { InterviewTemplate, Seniority } from '@core/interview/index.js';
+import {
+	estimateTokenCount,
+	MAX_JOB_DESCRIPTION_TOKENS,
+	MAX_RESUME_TOKENS,
+	type InterviewTemplate,
+	type Seniority,
+} from '@core/interview/index.js';
 import type { ActiveView } from '@/state/navigationState.js';
 import {
 	clearInterviewError,
@@ -8,6 +14,8 @@ import {
 	loadInterviewData,
 	openSession,
 	startInterview,
+	summarizeJobDescription,
+	summarizeResumeContext,
 	useInterviewState,
 } from '@/state/interviewState.js';
 import DeleteButton from '@/components/common/DeleteButton.vue';
@@ -21,6 +29,7 @@ import UiModal from '@/components/ui/UiModal.vue';
 import UiPageHeader from '@/components/ui/UiPageHeader.vue';
 import UiSelect from '@/components/ui/UiSelect.vue';
 import UiTextarea from '@/components/ui/UiTextarea.vue';
+import UiTextTrimModal from '@/components/ui/UiTextTrimModal.vue';
 
 const props = defineProps<{
 	selectedIntegrationId: string | null;
@@ -43,10 +52,45 @@ const selectedTemplate = ref<TemplateSummary | null>(null);
 const customRole = ref('');
 const customSeniority = ref<Seniority>('mid');
 const customQuestions = ref('5');
+type TrimTarget = 'jd' | 'resume';
+
+const TRIM_TARGET_META: Record<
+	TrimTarget,
+	{
+		title: string;
+		itemLabel: string;
+		maxTokens: number;
+		summarize: (text: string, onDelta: (delta: string) => void) => Promise<string>;
+	}
+> = {
+	jd: {
+		title: 'Summarize Job Description',
+		itemLabel: 'job description',
+		maxTokens: MAX_JOB_DESCRIPTION_TOKENS,
+		summarize: summarizeJobDescription,
+	},
+	resume: {
+		title: 'Summarize Resume / CV',
+		itemLabel: 'resume / CV',
+		maxTokens: MAX_RESUME_TOKENS,
+		summarize: summarizeResumeContext,
+	},
+};
+
 const customJd = ref('');
 const customResume = ref('');
+const trimModalOpen = ref(false);
+const trimTarget = ref<TrimTarget>('jd');
+const trimLoading = ref(false);
+const trimError = ref<string | null>(null);
+const trimSummary = ref('');
+const trimOriginalTokens = ref(0);
+const jdPreprocessingSkipped = ref(false);
+const resumePreprocessingSkipped = ref(false);
+let pendingPasteTarget: TrimTarget | null = null;
 
 const hasModelConfigured = computed(() => Boolean(props.selectedModel?.trim()));
+const activeTrimMeta = computed(() => TRIM_TARGET_META[trimTarget.value]);
 
 function openSetupModal(template: TemplateSummary): void {
 	selectedTemplate.value = template;
@@ -55,7 +99,83 @@ function openSetupModal(template: TemplateSummary): void {
 	customQuestions.value = String(template.questionCount);
 	customJd.value = '';
 	customResume.value = '';
+	trimModalOpen.value = false;
+	trimLoading.value = false;
+	trimError.value = null;
+	trimSummary.value = '';
+	trimOriginalTokens.value = 0;
+	jdPreprocessingSkipped.value = false;
+	resumePreprocessingSkipped.value = false;
+	pendingPasteTarget = null;
 	modalOpen.value = true;
+}
+
+async function startTrimModal(target: TrimTarget, originalTokens?: number): Promise<void> {
+	const sourceText = target === 'jd' ? customJd.value : customResume.value;
+	const meta = TRIM_TARGET_META[target];
+	trimTarget.value = target;
+	trimOriginalTokens.value = originalTokens ?? estimateTokenCount(sourceText);
+	trimSummary.value = '';
+	trimError.value = null;
+	trimLoading.value = true;
+	trimModalOpen.value = true;
+	try {
+		const summary = await meta.summarize(sourceText, (delta) => {
+			trimSummary.value += delta;
+		});
+		trimSummary.value = summary;
+	} catch (err) {
+		trimError.value = err instanceof Error ? err.message : String(err);
+	} finally {
+		trimLoading.value = false;
+	}
+}
+
+function handleFieldPaste(target: TrimTarget): void {
+	pendingPasteTarget = target;
+	window.setTimeout(() => {
+		if (pendingPasteTarget === target) {
+			pendingPasteTarget = null;
+		}
+	}, 100);
+}
+
+function handleFieldInput(target: TrimTarget, value: string): void {
+	if (target === 'jd') {
+		customJd.value = value;
+		jdPreprocessingSkipped.value = false;
+	} else {
+		customResume.value = value;
+		resumePreprocessingSkipped.value = false;
+	}
+	if (pendingPasteTarget !== target) return;
+	pendingPasteTarget = null;
+	if (!hasModelConfigured.value || trimLoading.value) return;
+	const tokens = estimateTokenCount(value);
+	if (tokens > TRIM_TARGET_META[target].maxTokens) {
+		void startTrimModal(target, tokens);
+	}
+}
+
+function handleConfirmTrimSummary(): void {
+	const trimmed = trimSummary.value.trim();
+	if (trimTarget.value === 'jd') {
+		if (trimmed) customJd.value = trimmed;
+		jdPreprocessingSkipped.value = true;
+	} else {
+		if (trimmed) customResume.value = trimmed;
+		resumePreprocessingSkipped.value = true;
+	}
+	trimModalOpen.value = false;
+}
+
+function handleKeepOriginalField(): void {
+	if (trimTarget.value === 'jd') {
+		jdPreprocessingSkipped.value = true;
+	} else {
+		resumePreprocessingSkipped.value = true;
+	}
+	trimModalOpen.value = false;
 }
 
 async function handleQuickStart(template: TemplateSummary): Promise<void> {
@@ -74,7 +194,9 @@ async function handleConfirmCustomStart(): Promise<void> {
 		seniority: customSeniority.value,
 		targetQuestions: Number(customQuestions.value) || selectedTemplate.value.questionCount,
 		jobDescription: customJd.value,
+		skipJobDescriptionPreprocessing: jdPreprocessingSkipped.value,
 		resumeContext: customResume.value,
+		skipResumePreprocessing: resumePreprocessingSkipped.value,
 	});
 	if (ok) {
 		modalOpen.value = false;
@@ -250,16 +372,20 @@ onMounted(() => {
 					</UiSelect>
 				</div>
 				<UiTextarea
-					v-model="customJd"
+					:model-value="customJd"
 					label="Job Description (Optional)"
 					placeholder="Paste key responsibilities or requirements from a JD to tailor questions..."
 					:rows="4"
+					@update:model-value="handleFieldInput('jd', $event)"
+					@paste="handleFieldPaste('jd')"
 				/>
 				<UiTextarea
-					v-model="customResume"
+					:model-value="customResume"
 					label="Resume / Project Notes (Optional)"
 					placeholder="Briefly paste projects or skills you want to be questioned on..."
 					:rows="3"
+					@update:model-value="handleFieldInput('resume', $event)"
+					@paste="handleFieldPaste('resume')"
 				/>
 			</div>
 
@@ -278,6 +404,21 @@ onMounted(() => {
 				</UiButton>
 			</template>
 		</UiModal>
+
+		<UiTextTrimModal
+			:open="trimModalOpen"
+			:title="activeTrimMeta.title"
+			:item-label="activeTrimMeta.itemLabel"
+			:loading="trimLoading"
+			:error="trimError"
+			:original-tokens="trimOriginalTokens"
+			:max-tokens="activeTrimMeta.maxTokens"
+			:summary="trimSummary"
+			@update:summary="trimSummary = $event"
+			@confirm="handleConfirmTrimSummary"
+			@keep-original="handleKeepOriginalField"
+			@retry="void startTrimModal(trimTarget)"
+		/>
 	</main>
 </template>
 
