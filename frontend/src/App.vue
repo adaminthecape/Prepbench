@@ -11,6 +11,7 @@ import { useNavigationHistory } from '@/state/navigationHistory.js';
 import { useNavigationState, type ActiveView } from '@/state/navigationState.js';
 import { useSidebarShellState } from '@/state/sidebarShellState.js';
 import { useThemeState } from '@/state/themeState.js';
+import { useWelcomeState } from '@/state/welcomeState.js';
 import ChatView from '@/views/ChatView.vue';
 import HomeView from '@/views/HomeView.vue';
 import InterviewView from '@/views/InterviewView.vue';
@@ -18,6 +19,7 @@ import LibraryView from '@/views/LibraryView.vue';
 import ScorecardView from '@/views/ScorecardView.vue';
 import SettingsView from '@/views/SettingsView.vue';
 import VoiceModelTestView from '@/views/VoiceModelTestView.vue';
+import WelcomeView from '@/views/WelcomeView.vue';
 
 const { activeView, navigateTo, restoreNavigationState } = useNavigationState();
 const { entries: historyEntries, recordLocation, popBack, jumpToHistoryIndex } =
@@ -36,6 +38,7 @@ const {
 	closeSidebar,
 } = useSidebarShellState();
 useThemeState();
+const { showWelcome, completeWelcome } = useWelcomeState();
 
 const VIEW_LABELS: Record<ActiveView, { label: string; icon: BottomNavBreadcrumbItem['icon'] }> = {
 	home: { label: 'Home', icon: 'file' },
@@ -117,7 +120,14 @@ onMounted(() => {
 </script>
 
 <template>
-	<UiAppShell :persistent-sidebar="persistentSidebar">
+	<WelcomeView
+		v-if="showWelcome"
+		:app-name="APP_META.name"
+		:logo-src="APP_META.logoSrc"
+		:logo-alt="APP_META.logoAlt"
+		@get-started="completeWelcome"
+	/>
+	<UiAppShell v-else :persistent-sidebar="persistentSidebar">
 		<template #sidebar>
 			<AppSidebar
 				:open="sidebarOpen"
