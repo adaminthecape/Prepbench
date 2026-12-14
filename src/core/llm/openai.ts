@@ -108,7 +108,11 @@ export async function chat(request: ChatRequest): Promise<ChatReply> {
 				? {}
 				: { reasoning_effort: toReasoningEffort(request.thinking) }),
 		});
-		return await readChatStream(stream, request.onContentDelta);
+		return await readChatStream(
+			stream,
+			request.onContentDelta,
+			request.tools.map((tool) => tool.name),
+		);
 	} catch (err) {
 		throw err instanceof PipelineError ? err : toPipelineError(err, request);
 	}
@@ -121,6 +125,7 @@ export async function chat(request: ChatRequest): Promise<ChatReply> {
 export async function readChatStream(
 	chunks: AsyncIterable<WireChunk>,
 	onContentDelta?: (text: string) => void,
+	allowedToolNames?: readonly string[],
 ): Promise<ChatReply> {
 	let content = '';
 	let reasoning: string | null = null;
@@ -165,7 +170,7 @@ export async function readChatStream(
 		.map(([, call]) => call);
 
 	if (toolCalls.length === 0) {
-		const extracted = extractInlineToolCalls(content);
+		const extracted = extractInlineToolCalls(content, allowedToolNames);
 		if (extracted.toolCalls.length > 0) {
 			content = extracted.content;
 			toolCalls = extracted.toolCalls;

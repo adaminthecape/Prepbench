@@ -89,17 +89,33 @@ export function createInlineToolCallStreamFilter(onContentDelta?: (text: string)
 }
 
 /**
- * Extracts inline `<|tool_call_start|>...<|tool_call_end|>` tool calls from model content.
- * Returns the cleaned content and any parsed `ToolCall` entries.
+ * Extracts inline tool calls from model content:
+ * 1. `<|tool_call_start|>...<|tool_call_end|>` blocks (JSON or Python-style calls)
+ * 2. Bare, fenced, or `<|python_tag|>`-prefixed JSON tool-call objects emitted by Llama 3.1/3.2
+ *    models (e.g. `{"name": "tool_name", "parameters": {...}}`), including repair for malformed
+ *    stringified-array quotes.
+ *
+ * When `allowedToolNames` is provided, bare JSON objects are only extracted if their `name`
+ * matches one of the declared tools.
  */
-export function extractInlineToolCalls(content: string): {
+export function extractInlineToolCalls(
+	content: string,
+	allowedToolNames?: readonly string[],
+): {
 	content: string;
 	toolCalls: ToolCall[];
 } {
-	if (!content.includes(INLINE_TOOL_CALL_START)) {
-		return { content, toolCalls: [] };
+	if (content.includes(INLINE_TOOL_CALL_START)) {
+		return extractTaggedInlineToolCalls(content);
 	}
 
+	return extractBareJsonToolCalls(content, allowedToolNames);
+}
+
+function extractTaggedInlineToolCalls(content: string): {
+	content: string;
+	toolCalls: ToolCall[];
+} {
 	const toolCalls: ToolCall[] = [];
 	const parts: string[] = [];
 	let cursor = 0;
@@ -141,6 +157,217 @@ export function extractInlineToolCalls(content: string): {
 	};
 }
 
+const BARE_TOOL_CALL_START_RE = /\{\s*"(?:name|tool)"\s*:/g;
+
+function extractBareJsonToolCalls(
+	content: string,
+	allowedToolNames?: readonly string[],
+): {
+	content: string;
+	toolCalls: ToolCall[];
+} {
+	if (!content.includes('{')) {
+		return { content, toolCalls: [] };
+	}
+
+	const allowedSet =
+		allowedToolNames && allowedToolNames.length > 0 ? new Set(allowedToolNames) : null;
+	const toolCalls: ToolCall[] = [];
+	const removedRanges: Array<[number, number]> = [];
+	let callCounter = 1;
+
+	BARE_TOOL_CALL_START_RE.lastIndex = 0;
+	let match: RegExpExecArray | null;
+	while ((match = BARE_TOOL_CALL_START_RE.exec(content)) !== null) {
+		const startIdx = match.index;
+		if (removedRanges.some(([s, e]) => startIdx >= s && startIdx < e)) {
+			continue;
+		}
+
+		const endIdx = findBalancedJsonObjectEnd(content, startIdx);
+		if (endIdx < 0) {
+			continue;
+		}
+
+		const candidate = content.slice(startIdx, endIdx);
+		const parsedCalls = tryParseJsonToolCalls(candidate, callCounter, allowedSet);
+		if (parsedCalls.length === 0) {
+			continue;
+		}
+
+		toolCalls.push(...parsedCalls);
+		callCounter += parsedCalls.length;
+
+		// Expand range to also strip optional `<|python_tag|>` or markdown code fences around the call.
+		let stripStart = startIdx;
+		let stripEnd = endIdx;
+		const before = content.slice(0, stripStart);
+		const pythonTagMatch = /<\|python_tag\|>\s*$/.exec(before);
+		if (pythonTagMatch) {
+			stripStart -= pythonTagMatch[0].length;
+		}
+		const fenceBefore = /```(?:json)?\s*$/i.exec(content.slice(0, stripStart));
+		const fenceAfter = /^\s*```/.exec(content.slice(stripEnd));
+		if (fenceBefore && fenceAfter) {
+			stripStart -= fenceBefore[0].length;
+			stripEnd += fenceAfter[0].length;
+		}
+
+		removedRanges.push([stripStart, stripEnd]);
+		BARE_TOOL_CALL_START_RE.lastIndex = stripEnd;
+	}
+
+	if (toolCalls.length === 0) {
+		return { content, toolCalls: [] };
+	}
+
+	removedRanges.sort((a, b) => a[0] - b[0]);
+	let cleaned = '';
+	let cursor = 0;
+	for (const [start, end] of removedRanges) {
+		if (start > cursor) {
+			cleaned += content.slice(cursor, start);
+		}
+		cursor = Math.max(cursor, end);
+	}
+	if (cursor < content.length) {
+		cleaned += content.slice(cursor);
+	}
+
+	return {
+		content: cleaned.trim(),
+		toolCalls,
+	};
+}
+
+/**
+ * Finds the end index (exclusive) of a `{ ... }` block starting at `startIdx`, tolerating
+ * malformed quotes inside stringified arrays by tracking brace depth.
+ */
+function findBalancedJsonObjectEnd(text: string, startIdx: number): number {
+	let depth = 0;
+	for (let i = startIdx; i < text.length; i++) {
+		const ch = text.charAt(i);
+		if (ch === '{') {
+			depth++;
+		} else if (ch === '}') {
+			depth--;
+			if (depth === 0) {
+				return i + 1;
+			}
+		}
+	}
+	return -1;
+}
+
+/**
+ * Parses a loose or malformed stringified string array such as
+ * `"[""item one"", ""item with "quotes""]"` into a clean `string[]`.
+ */
+export function parseLooseStringArray(raw: string): string[] {
+	const trimmed = raw.trim();
+	if (!trimmed) {
+		return [];
+	}
+
+	try {
+		const parsed = parseJson(trimmed, 'String array');
+		if (Array.isArray(parsed)) {
+			return parsed.map((item) => String(item).trim()).filter(Boolean);
+		}
+	} catch {
+		// Fall through to lenient extraction
+	}
+
+	const inner =
+		trimmed.startsWith('[') && trimmed.endsWith(']')
+			? trimmed.slice(1, -1).trim()
+			: trimmed;
+	if (!inner) {
+		return [];
+	}
+
+	// Split on comma boundaries between quoted items: `", "` / `\"", \""` / `", '`
+	const parts = inner.split(/(?:\\"|")+,\s*(?:\\"|")+/);
+	return parts
+		.map((part) =>
+			part
+				.trim()
+				.replace(/^(?:\\"|")+/, '')
+				.replace(/(?:\\"|")+$/, '')
+				.replace(/\\"/g, '"')
+				.trim(),
+		)
+		.filter(Boolean);
+}
+
+/**
+ * Repairs common malformed JSON produced by Llama 3.1/3.2 models when emitting inline tool calls:
+ * 1. Stringified arrays with broken double-quotes like `"strengths": "[\""a\"", \""b\""]"`
+ *    are converted into proper JSON arrays `["a", "b"]`.
+ * 2. Stray unescaped `"` inside string values are escaped.
+ */
+function repairMalformedToolJson(raw: string): string {
+	// Pass 1: Repair `"key": "[...]"` stringified-array properties (where `]"` is followed by `,` or `}`).
+	const repairedArrays = raw.replace(
+		/(:\s*)"(\[[\s\S]*?\])"(?=\s*[,}])/g,
+		(_match, colonPrefix: string, arrayText: string) => {
+			const items = parseLooseStringArray(arrayText);
+			return `${colonPrefix}${JSON.stringify(items)}`;
+		},
+	);
+
+	try {
+		parseJson(repairedArrays, 'Repaired tool call');
+		return repairedArrays;
+	} catch {
+		// Pass 2: Escape any remaining stray unescaped double quotes inside JSON string values.
+		return escapeStrayQuotesInJsonStrings(repairedArrays);
+	}
+}
+
+function escapeStrayQuotesInJsonStrings(text: string): string {
+	let out = '';
+	let inString = false;
+
+	for (let i = 0; i < text.length; i++) {
+		const ch = text.charAt(i);
+		if (!inString) {
+			out += ch;
+			if (ch === '"') {
+				inString = true;
+			}
+			continue;
+		}
+
+		if (ch === '\\' && i + 1 < text.length) {
+			out += ch + text.charAt(i + 1);
+			i++;
+			continue;
+		}
+
+		if (ch === '"') {
+			// Look ahead to the next non-whitespace character to see if this legitimately closes the string.
+			let j = i + 1;
+			while (j < text.length && /\s/.test(text.charAt(j))) {
+				j++;
+			}
+			const next = j < text.length ? text.charAt(j) : '';
+			if (next === '' || next === ':' || next === ',' || next === '}' || next === ']') {
+				inString = false;
+				out += ch;
+			} else {
+				out += '\\"';
+			}
+			continue;
+		}
+
+		out += ch;
+	}
+
+	return out;
+}
+
 function parseInlineCallPayload(raw: string, startId: number): ToolCall[] {
 	const trimmed = raw.trim();
 	if (!trimmed) return [];
@@ -153,37 +380,56 @@ function parseInlineCallPayload(raw: string, startId: number): ToolCall[] {
 	return parsePythonCallList(trimmed, startId);
 }
 
-function tryParseJsonToolCalls(trimmed: string, startId: number): ToolCall[] {
+function tryParseJsonToolCalls(
+	trimmed: string,
+	startId: number,
+	allowedToolNames?: ReadonlySet<string> | null,
+): ToolCall[] {
 	if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
 		return [];
 	}
+
+	let parsed: unknown;
 	try {
-		const parsed = parseJson(trimmed, 'Inline tool call');
-		const items = Array.isArray(parsed) ? parsed : [parsed];
-		const calls: ToolCall[] = [];
-		let idx = startId;
-		for (const item of items) {
-			if (!isRecord(item)) continue;
-			const name =
-				typeof item.name === 'string'
-					? item.name
-					: typeof item.tool === 'string'
-						? item.tool
-						: null;
-			if (!name) continue;
-			const rawArgs = item.arguments ?? item.args ?? {};
-			const argumentsStr =
-				typeof rawArgs === 'string' ? rawArgs : JSON.stringify(isRecord(rawArgs) ? rawArgs : {});
-			calls.push({
-				id: `inline_call_${idx++}`,
-				name,
-				arguments: argumentsStr,
-			});
-		}
-		return calls;
+		parsed = parseJson(trimmed, 'Inline tool call');
 	} catch {
-		return [];
+		try {
+			parsed = parseJson(repairMalformedToolJson(trimmed), 'Repaired inline tool call');
+		} catch {
+			return [];
+		}
 	}
+
+	const items = Array.isArray(parsed) ? parsed : [parsed];
+	const calls: ToolCall[] = [];
+	let idx = startId;
+	for (const item of items) {
+		if (!isRecord(item)) continue;
+		const name =
+			typeof item.name === 'string'
+				? item.name
+				: typeof item.tool === 'string'
+					? item.tool
+					: null;
+		if (!name) continue;
+		if (allowedToolNames && !allowedToolNames.has(name)) {
+			continue;
+		}
+		const hasExplicitArgs =
+			'arguments' in item || 'args' in item || 'parameters' in item;
+		if (!hasExplicitArgs) {
+			continue;
+		}
+		const rawArgs = item.arguments ?? item.parameters ?? item.args ?? {};
+		const argumentsStr =
+			typeof rawArgs === 'string' ? rawArgs : JSON.stringify(isRecord(rawArgs) ? rawArgs : {});
+		calls.push({
+			id: `inline_call_${idx++}`,
+			name,
+			arguments: argumentsStr,
+		});
+	}
+	return calls;
 }
 
 class PythonCallParser {

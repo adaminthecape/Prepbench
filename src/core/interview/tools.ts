@@ -1,11 +1,41 @@
 import { z } from 'zod';
+import { parseLooseStringArray } from '../llm/inline-tool-calls.js';
 import { createRegistry, defineTool, type ToolContext } from '../llm/tools/index.js';
+import { parseJson } from '../utils/json.js';
 import {
 	InterviewStageSchema,
 	QuestionFeedbackSchema,
 	RubricScoreSchema,
 	type InterviewSession,
 } from './schemas.js';
+
+/** Coerces stringified arrays (common with Llama tool calls) into a clean `string[]`. */
+const coercedStringArray = z.preprocess((val) => {
+	if (Array.isArray(val)) {
+		return val.map((item) => String(item).trim()).filter(Boolean);
+	}
+	if (typeof val === 'string') {
+		return parseLooseStringArray(val);
+	}
+	return val ?? [];
+}, z.array(z.string()).default([]));
+
+/** Coerces stringified rubric score arrays and numeric score fields. */
+const coercedRubricScore = RubricScoreSchema.extend({
+	score: z.coerce.number().min(1).max(5),
+});
+
+const coercedRubricScores = z.preprocess((val) => {
+	if (typeof val === 'string') {
+		try {
+			const parsed = parseJson(val, 'Rubric scores');
+			return Array.isArray(parsed) ? parsed : [];
+		} catch {
+			return [];
+		}
+	}
+	return val ?? [];
+}, z.array(coercedRubricScore).default([]));
 
 export interface InterviewToolContext extends ToolContext {
 	session: InterviewSession;
@@ -17,11 +47,11 @@ export const recordQuestionFeedbackTool = defineTool({
 	description:
 		'Record structured feedback and a 1-5 score for the interview question the candidate just answered.',
 	schema: z.object({
-		questionIndex: z.number().int().min(0).describe('Zero-based index of the question.'),
+		questionIndex: z.coerce.number().int().min(0).describe('Zero-based index of the question.'),
 		question: z.string().min(1).describe('The question that was asked.'),
-		score: z.number().min(1).max(5).describe('Score from 1 (weak) to 5 (exceptional).'),
-		strengths: z.array(z.string()).default([]).describe('What the candidate did well.'),
-		gaps: z.array(z.string()).default([]).describe('What was missing or could be stronger.'),
+		score: z.coerce.number().min(1).max(5).describe('Score from 1 (weak) to 5 (exceptional).'),
+		strengths: coercedStringArray.describe('What the candidate did well.'),
+		gaps: coercedStringArray.describe('What was missing or could be stronger.'),
 		suggestedFraming: z
 			.string()
 			.default('')
@@ -47,7 +77,7 @@ export const advanceQuestionTool = defineTool({
 	description:
 		'Advance the interview to the next question or stage after the candidate finishes answering.',
 	schema: z.object({
-		nextQuestionIndex: z
+		nextQuestionIndex: z.coerce
 			.number()
 			.int()
 			.min(0)
@@ -91,11 +121,15 @@ export const completeInterviewTool = defineTool({
 	description:
 		'Finalize the interview and save the overall scorecard once all questions are complete.',
 	schema: z.object({
-		overallScore: z.number().min(0).max(100).describe('Overall interview score from 0 to 100.'),
+		overallScore: z.coerce
+			.number()
+			.min(0)
+			.max(100)
+			.describe('Overall interview score from 0 to 100.'),
 		summary: z.string().min(1).describe('2-4 sentence executive summary of performance.'),
-		topStrengths: z.array(z.string()).default([]),
-		topImprovements: z.array(z.string()).default([]),
-		rubricScores: z.array(RubricScoreSchema).default([]),
+		topStrengths: coercedStringArray,
+		topImprovements: coercedStringArray,
+		rubricScores: coercedRubricScores,
 	}),
 	async run(args, ctx: InterviewToolContext) {
 		ctx.session.scorecard = {

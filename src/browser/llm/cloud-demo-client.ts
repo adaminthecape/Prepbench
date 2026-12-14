@@ -265,7 +265,7 @@ export class BrowserCloudDemoLlmClient implements LlmClient {
 			}
 
 			const json = (await response.json()) as WireCompletionResponse;
-			return this.parseJsonResponse(json, request.onContentDelta);
+			return this.parseJsonResponse(json, request.onContentDelta, request.tools.length > 0);
 		} catch (err) {
 			if (err instanceof PipelineError) {
 				throw err;
@@ -283,6 +283,7 @@ export class BrowserCloudDemoLlmClient implements LlmClient {
 	private parseJsonResponse(
 		json: WireCompletionResponse,
 		onContentDelta?: (text: string) => void,
+		hasTools = false,
 	): ChatReply {
 		const message = json.choices?.[0]?.message;
 		if (!message) {
@@ -301,7 +302,13 @@ export class BrowserCloudDemoLlmClient implements LlmClient {
 			arguments: normalizeArguments(call.function?.arguments),
 		}));
 
-		if (content && onContentDelta) {
+		// Avoid flashing raw inline JSON tool calls to the UI before RoutingLlmClient extracts them.
+		const looksLikeInlineToolCall =
+			hasTools &&
+			toolCalls.length === 0 &&
+			/^\s*(?:```(?:json)?\s*)?(?:<\|python_tag\|>\s*)?\{\s*"(?:name|tool)"\s*:/i.test(content);
+
+		if (content && onContentDelta && !looksLikeInlineToolCall) {
 			onContentDelta(content);
 		}
 

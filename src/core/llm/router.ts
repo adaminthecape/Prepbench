@@ -23,7 +23,8 @@ export class RoutingLlmClient implements LlmClient {
 		streamFilter.flush();
 
 		if (reply.toolCalls.length === 0) {
-			const extracted = extractInlineToolCalls(reply.content);
+			const toolNames = request.tools.map((tool) => tool.name);
+			const extracted = extractInlineToolCalls(reply.content, toolNames);
 			if (extracted.toolCalls.length > 0) {
 				return {
 					...reply,

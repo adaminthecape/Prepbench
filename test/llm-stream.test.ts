@@ -270,4 +270,34 @@ describe('inline LFM tool call parsing', () => {
 			{ id: 'inline_call_1', name: 'ping', arguments: '{"ok":true}' },
 		]);
 	});
+
+	it('extracts and repairs malformed bare Llama JSON tool calls with parameters and broken array quotes', () => {
+		const rawLlamaReply =
+			'{"name": "record_question_feedback", "parameters": {"questionIndex": "0", "question": "Walk me through your background\\u2014what kind of engineering problems do you enjoy most, and what are you looking for next?", "score": "3", "strengths": "[\\""5 years of experience with Node.js, PHP, and Typescript\\"", \\""enjoys challenging problems that require deep thought\\""]", "gaps": "[\\""could be more specific about what they mean by "deep thought\\"", \\""could benefit from more examples of their experience\\""]", "suggestedFraming": "You could frame your answer by highlighting a specific project where you applied your problem-solving skills and the impact it had on the business."}}';
+
+		const extracted = extractInlineToolCalls(rawLlamaReply, ['record_question_feedback']);
+		expect(extracted.content).toBe('');
+		expect(extracted.toolCalls).toHaveLength(1);
+		expect(extracted.toolCalls[0]?.name).toBe('record_question_feedback');
+
+		const parsedArgs = JSON.parse(extracted.toolCalls[0]!.arguments) as Record<string, unknown>;
+		expect(parsedArgs.questionIndex).toBe('0');
+		expect(parsedArgs.score).toBe('3');
+		expect(parsedArgs.strengths).toEqual([
+			'5 years of experience with Node.js, PHP, and Typescript',
+			'enjoys challenging problems that require deep thought',
+		]);
+		expect(parsedArgs.gaps).toEqual([
+			'could be more specific about what they mean by "deep thought',
+			'could benefit from more examples of their experience',
+		]);
+		expect(parsedArgs.suggestedFraming).toContain('specific project');
+	});
+
+	it('does not strip bare JSON objects when tool name is not in allowedToolNames', () => {
+		const prose = 'Example config: {"name": "not_a_tool", "parameters": {"a": 1}}';
+		const extracted = extractInlineToolCalls(prose, ['record_question_feedback']);
+		expect(extracted.toolCalls).toEqual([]);
+		expect(extracted.content).toBe(prose);
+	});
 });
