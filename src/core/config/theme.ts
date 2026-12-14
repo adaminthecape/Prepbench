@@ -87,7 +87,7 @@ export interface ResolvedTheme {
 	spacing: ThemeSpacingScale;
 }
 
-export const DEFAULT_THEME_NAME = 'dark';
+export const DEFAULT_THEME_NAME = 'harbor';
 export const DEFAULT_RADIUS_PRESET: ThemeRadiusPreset = 'md';
 export const DEFAULT_FONT_FAMILY: ThemeFontFamily = 'system';
 export const DEFAULT_FONT_SIZE: ThemeFontSize = 'md';
@@ -348,6 +348,20 @@ export const THEME_PRESETS: Record<string, ThemePreset> = {
 			border: '#a6b0bc',
 			accent: '#0369a1',
 			hover: '#dbe3ec',
+		},
+	},
+	harbor: {
+		name: 'harbor',
+		label: 'Harbor Blue',
+		scheme: 'light',
+		colors: {
+			background: '#e8eff7',
+			surface: '#d6e3f0',
+			text: '#1e293b',
+			heading: '#0f172a',
+			border: '#b4c6dc',
+			accent: '#0274bd',
+			hover: '#c7dcf2',
 		},
 	},
 };

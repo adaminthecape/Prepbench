@@ -108,7 +108,7 @@ mod android_keystore {
             .map_err(|e| format!("Invalid ClassLoader object: {}", e))?;
 
         let class_name = env
-            .new_string("com.adam.agent_pipeline.SecureKeystore")
+            .new_string("com.adam.prepbench.SecureKeystore")
             .map_err(|e| format!("Failed to allocate class name string: {}", e))?;
         let cls_obj = env
             .call_method(
