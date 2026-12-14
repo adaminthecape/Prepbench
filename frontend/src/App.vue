@@ -157,7 +157,7 @@ onMounted(() => {
 
 		<template #bottom-bar>
 			<BottomNavBar
-				:show-menu-button="!persistentSidebar"
+				:show-menu-button="!persistentSidebar || !sidebarOpen"
 				:breadcrumbs="breadcrumbs"
 				:history-entries="historyEntries"
 				@open-menu="openSidebar"
