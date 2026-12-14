@@ -105,7 +105,7 @@ withDefaults(
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: var(--space-sm);
+	gap: var(--space-xs);
 	border-radius: var(--radius-md);
 	border: 1px solid var(--border);
 	font-family: var(--sans);

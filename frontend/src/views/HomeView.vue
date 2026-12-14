@@ -209,7 +209,7 @@ onMounted(() => {
 							:icon="session.status === 'completed' ? 'file' : 'play'"
 							@click="void openSession(session.id)"
 						>
-							{{ session.status === 'completed' ? 'Scorecard' : 'Resume' }}
+							{{ session.status === 'completed' ? 'Scorecard' : 'Continue' }}
 						</UiButton>
 						<DeleteButton
 							aria-label="Delete session"
