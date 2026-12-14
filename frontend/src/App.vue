@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, watch } from 'vue';
+import { CLOUD_DEMO_INTEGRATION_ID } from '@core/llm/cloud-demo.js';
 import AppSidebar from '@/components/sidebar/AppSidebar.vue';
 import BottomNavBar, { type BottomNavBreadcrumbItem } from '@/components/sidebar/BottomNavBar.vue';
 import DemoScreenshotButton from '@/components/common/DemoScreenshotButton.vue';
 import EasyAiSetupModal from '@/components/common/EasyAiSetupModal.vue';
 import UiAppShell from '@/components/ui/UiAppShell.vue';
 import { APP_META } from '@/config/appMeta.js';
+import { getCloudDemoConfig } from '@/services/cloudDemo.js';
 import { buildScreenshotLocationName, isDemoScreenshotEnabled } from '@/services/screenshot.js';
 import { useAppState } from '@/state/appState.js';
+import { resetCloudDemoBanner } from '@/state/cloudDemoBannerState.js';
 import { useEasySetupState } from '@/state/easySetupState.js';
 import { useNavigationHistory } from '@/state/navigationHistory.js';
 import { useNavigationState, type ActiveView } from '@/state/navigationState.js';
@@ -82,6 +85,7 @@ const breadcrumbs = computed<BottomNavBreadcrumbItem[]>(() => {
 });
 
 const showDemoScreenshot = isDemoScreenshotEnabled();
+const cloudDemoConfig = getCloudDemoConfig();
 const screenshotLocationName = computed(() =>
 	buildScreenshotLocationName(breadcrumbs.value, activeView.value),
 );
@@ -121,6 +125,36 @@ async function handleAddInBrowserIntegration(model: string): Promise<void> {
 	await addIntegration({
 		id,
 		backend: 'in-browser',
+		base_url: '',
+		api_key_ref: '',
+		model,
+		select: true,
+	});
+}
+
+async function handleEnableCloudDemo(model: string): Promise<void> {
+	resetCloudDemoBanner();
+	const existing = Object.entries(appState.integrations).find(
+		([, item]) => item.backend === 'cloud-demo',
+	);
+	if (existing) {
+		await selectIntegration(existing[0]);
+		if (model && existing[1].model !== model) {
+			await setIntegrationModel(model);
+		}
+		return;
+	}
+	let id = CLOUD_DEMO_INTEGRATION_ID;
+	if (appState.integrations[id]) {
+		let suffix = 2;
+		while (appState.integrations[`${CLOUD_DEMO_INTEGRATION_ID}-${suffix}`]) {
+			suffix += 1;
+		}
+		id = `${CLOUD_DEMO_INTEGRATION_ID}-${suffix}`;
+	}
+	await addIntegration({
+		id,
+		backend: 'cloud-demo',
 		base_url: '',
 		api_key_ref: '',
 		model,
@@ -218,10 +252,13 @@ onMounted(() => {
 				:selected-integration-id="appState.selectedIntegrationId"
 				:selected-model="appState.selectedModel"
 				:disabled="appState.loading"
+				:cloud-demo-available="Boolean(cloudDemoConfig)"
+				:cloud-demo-default-model="cloudDemoConfig?.defaultModel"
 				@close="closeEasySetup"
 				@select-integration="(id) => void selectIntegration(id)"
 				@select-model="(model) => void setIntegrationModel(model)"
 				@add-in-browser="(model) => void handleAddInBrowserIntegration(model)"
+				@enable-cloud-demo="(model) => void handleEnableCloudDemo(model)"
 			/>
 			<DemoScreenshotButton
 				v-if="showDemoScreenshot"

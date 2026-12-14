@@ -1,0 +1,17 @@
+{
+	"name": "prepbench-demo-ai-proxy",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "wrangler dev",
+		"deploy": "wrangler deploy",
+		"types": "wrangler types",
+		"typecheck": "tsc --noEmit"
+	},
+	"devDependencies": {
+		"@cloudflare/workers-types": "^4.20250401.0",
+		"typescript": "~6.0.3",
+		"wrangler": "^4.0.0"
+	}
+}

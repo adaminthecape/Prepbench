@@ -3,6 +3,11 @@ import type { ModelLoadTracker } from '@core/llm/local/model-load.js';
 import type { NativeSttAdapter, NotificationPlatformAdapter } from '@core/ports.js';
 import type { AppService } from '@core/service/app-service.js';
 import { getNativeSttRouter } from '@/services/nativeStt.js';
+import {
+	getCloudDemoConfig,
+	getCloudDemoSessionToken,
+	invalidateCloudDemoSessionToken,
+} from '@/services/cloudDemo.js';
 import { BrowserNotificationAdapter, getNotificationRouter } from '@/services/notifications.js';
 import { isTauriRuntime } from '@/services/platform.js';
 
@@ -41,7 +46,21 @@ export function getTauriApp(): Promise<AppRuntime> {
 				return app;
 			}
 			const { createBrowserApp } = await import('@browser/composition.js');
-			const app = await createBrowserApp();
+			const cloudDemoConfig = getCloudDemoConfig();
+			const app = await createBrowserApp({
+				cloudDemo: cloudDemoConfig
+					? {
+							baseUrl: cloudDemoConfig.baseUrl,
+							defaultModel: cloudDemoConfig.defaultModel,
+							getSessionToken: cloudDemoConfig.turnstileSiteKey
+								? getCloudDemoSessionToken
+								: undefined,
+							invalidateSessionToken: cloudDemoConfig.turnstileSiteKey
+								? invalidateCloudDemoSessionToken
+								: undefined,
+						}
+					: null,
+			});
 			const notifications = new BrowserNotificationAdapter();
 			await getNotificationRouter().useAdapter(notifications);
 			return {

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { Integration } from '@core/config/app-config.js';
+import { DEFAULT_CLOUD_DEMO_MODEL } from '@core/llm/cloud-demo.js';
 import AppIcon from '@/components/common/AppIcon.vue';
 import UiBadge from '@/components/ui/UiBadge.vue';
+import UiBanner from '@/components/ui/UiBanner.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiCard from '@/components/ui/UiCard.vue';
 import UiHeading from '@/components/ui/UiHeading.vue';
@@ -22,9 +24,13 @@ const props = withDefaults(
 		selectedIntegrationId: string | null;
 		selectedModel: string;
 		disabled?: boolean;
+		cloudDemoAvailable?: boolean;
+		cloudDemoDefaultModel?: string;
 	}>(),
 	{
 		disabled: false,
+		cloudDemoAvailable: false,
+		cloudDemoDefaultModel: DEFAULT_CLOUD_DEMO_MODEL,
 	},
 );
 
@@ -33,10 +39,12 @@ const emit = defineEmits<{
 	selectIntegration: [id: string];
 	selectModel: [model: string];
 	addInBrowser: [model: string];
+	enableCloudDemo: [model: string];
 }>();
 
 const probing = ref(false);
 const capabilities = ref<DeviceCapabilities | null>(null);
+const cloudDemoConsent = ref(false);
 
 const activeIntegration = computed(() =>
 	props.selectedIntegrationId ? props.integrations[props.selectedIntegrationId] ?? null : null,
@@ -48,6 +56,19 @@ const inBrowserIntegrationId = computed(() => {
 });
 
 const isUsingInBrowser = computed(() => activeIntegration.value?.backend === 'in-browser');
+const isUsingCloudDemo = computed(() => activeIntegration.value?.backend === 'cloud-demo');
+
+const activeBackendLabel = computed(() => {
+	if (isUsingInBrowser.value) {
+		return 'In-Browser AI';
+	}
+	if (isUsingCloudDemo.value) {
+		return 'Cloud Demo AI';
+	}
+	return props.selectedIntegrationId ?? '';
+});
+
+const cloudDemoModelInfo = computed(() => describeModel(props.cloudDemoDefaultModel));
 
 const currentModelInfo = computed(() => describeModel(props.selectedModel));
 
@@ -76,9 +97,19 @@ watch(
 		if (isOpen && !capabilities.value && !probing.value) {
 			void detectHardware();
 		}
+		if (!isOpen) {
+			cloudDemoConsent.value = false;
+		}
 	},
 	{ immediate: true },
 );
+
+function handleEnableCloudDemo(): void {
+	if (!cloudDemoConsent.value || isUsingCloudDemo.value) {
+		return;
+	}
+	emit('enableCloudDemo', props.cloudDemoDefaultModel);
+}
 
 function isModelActive(modelId: string): boolean {
 	return isUsingInBrowser.value && props.selectedModel === modelId;
@@ -113,13 +144,17 @@ function handleChooseModel(modelId: string): void {
 						<UiHeading :level="3">Currently Active</UiHeading>
 					</div>
 					<UiBadge v-if="selectedIntegrationId" variant="accent">
-						{{ isUsingInBrowser ? 'In-Browser AI' : selectedIntegrationId }}
+						{{ activeBackendLabel }}
 					</UiBadge>
 				</div>
 				<div class="current-model-row">
 					<strong class="current-model-name">{{ currentModelInfo.name }}</strong>
 					<span v-if="currentModelInfo.sizeGb !== null" class="muted-meta">
-						{{ currentModelInfo.sizeLabel }} download
+						{{
+							currentModelInfo.sizeGb === 0
+								? currentModelInfo.sizeLabel
+								: `${currentModelInfo.sizeLabel} download`
+						}}
 					</span>
 				</div>
 				<p class="card-copy">{{ currentModelInfo.summary }}</p>
@@ -236,6 +271,54 @@ function handleChooseModel(modelId: string): void {
 				>
 					Enable In-Browser AI
 				</UiButton>
+			</UiCard>
+
+			<UiCard v-if="cloudDemoAvailable" padding="md" class="cloud-demo-card">
+				<div class="card-header-row">
+					<div class="card-title-group">
+						<AppIcon name="cloud" class="accent-icon" />
+						<UiHeading :level="3">Cloud Demo AI (Low-Spec Fallback)</UiHeading>
+					</div>
+					<UiBadge v-if="isUsingCloudDemo" variant="accent">Active</UiBadge>
+					<UiBadge v-else-if="capabilities?.tier === 'basic'" variant="accent">
+						Helpful for this device
+					</UiBadge>
+					<UiBadge v-else variant="default">0 MB download</UiBadge>
+				</div>
+				<p class="card-copy">
+					Run <strong>{{ cloudDemoModelInfo.name }}</strong> on Cloudflare Workers AI with no
+					local model download or WebGPU required.
+				</p>
+				<UiBanner
+					variant="warning"
+					icon="cloud"
+					title="Privacy & Daily Quota"
+					message="Prompts are sent to the shared Cloud Demo AI proxy (no prompts or payloads are logged). Shared free-tier quota resets daily at 00:00 UTC."
+				/>
+				<div v-if="!isUsingCloudDemo" class="cloud-demo-opt-in">
+					<label class="consent-checkbox">
+						<input
+							v-model="cloudDemoConsent"
+							type="checkbox"
+							:disabled="disabled"
+						/>
+						<span>
+							I understand prompts will be sent to the Cloud Demo AI proxy instead of running
+							locally in my browser.
+						</span>
+					</label>
+					<div class="cloud-demo-actions">
+						<UiButton
+							variant="primary"
+							size="sm"
+							icon="cloud"
+							:disabled="disabled || !cloudDemoConsent"
+							@click="handleEnableCloudDemo"
+						>
+							Enable Cloud Demo AI
+						</UiButton>
+					</div>
+				</div>
 			</UiCard>
 		</div>
 
@@ -396,6 +479,38 @@ function handleChooseModel(modelId: string): void {
 
 .model-option-action {
 	flex-shrink: 0;
+}
+
+.cloud-demo-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-sm);
+}
+
+.cloud-demo-opt-in {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-sm);
+}
+
+.consent-checkbox {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--space-xs);
+	font-size: 0.84rem;
+	line-height: 1.4;
+	color: var(--text-h);
+	cursor: pointer;
+}
+
+.consent-checkbox input {
+	margin-top: 0.2rem;
+	flex-shrink: 0;
+}
+
+.cloud-demo-actions {
+	display: flex;
+	justify-content: flex-end;
 }
 
 @media (max-width: 560px) {

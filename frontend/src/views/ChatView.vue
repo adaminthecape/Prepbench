@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { computed, onMounted } from 'vue';
 import { ChatHistoryStore, type StoredChatTurn } from '@core/chat/index.js';
 import type { ChatMessage } from '@core/llm/openai.js';
 import ChatPanel from '@/components/chat/ChatPanel.vue';
+import UiBanner from '@/components/ui/UiBanner.vue';
+import UiButton from '@/components/ui/UiButton.vue';
 import UiPageHeader from '@/components/ui/UiPageHeader.vue';
 import { getAppService } from '@/services/tauriApp.js';
+import { useAppState } from '@/state/appState.js';
 import { createChatController, type ChatStreamCallbacks } from '@/state/chatState.js';
+import { useCloudDemoBannerState } from '@/state/cloudDemoBannerState.js';
+import { useEasySetupState } from '@/state/easySetupState.js';
 
 async function getStore(): Promise<ChatHistoryStore> {
 	const service = await getAppService();
@@ -75,6 +80,31 @@ const chat = createChatController({
 	},
 });
 
+const { state: appState, selectIntegration } = useAppState();
+const { dismissed: cloudDemoBannerDismissed, dismiss: dismissCloudDemoBanner } =
+	useCloudDemoBannerState();
+const { openEasySetup } = useEasySetupState();
+
+const isCloudDemoActive = computed(() => {
+	const id = appState.selectedIntegrationId;
+	return Boolean(id && appState.integrations[id]?.backend === 'cloud-demo');
+});
+
+const inBrowserIntegrationId = computed(() => {
+	const entry = Object.entries(appState.integrations).find(
+		([, item]) => item.backend === 'in-browser',
+	);
+	return entry?.[0] ?? null;
+});
+
+function switchToLocalAi(): void {
+	if (inBrowserIntegrationId.value) {
+		void selectIntegration(inBrowserIntegrationId.value);
+		return;
+	}
+	openEasySetup();
+}
+
 onMounted(() => {
 	void chat.load();
 });
@@ -87,6 +117,24 @@ onMounted(() => {
 			title="AI Chat"
 			subtitle="Chat with your selected AI provider or local in-browser model."
 		/>
+		<UiBanner
+			v-if="isCloudDemoActive && !cloudDemoBannerDismissed"
+			variant="warning"
+			icon="cloud"
+			title="Cloud Demo AI Active"
+			message="Prompts are sent to the shared Cloudflare Workers AI demo proxy (no prompts logged; daily free quota resets at 00:00 UTC)."
+			dismissible
+			@dismiss="dismissCloudDemoBanner"
+		>
+			<UiButton
+				variant="secondary"
+				size="xs"
+				:disabled="appState.loading"
+				@click="switchToLocalAi"
+			>
+				Switch to Local AI
+			</UiButton>
+		</UiBanner>
 		<div class="chat-container">
 			<ChatPanel
 				:messages="chat.messages.value"
