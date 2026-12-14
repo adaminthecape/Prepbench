@@ -249,7 +249,7 @@ onMounted(() => {
 		<UiBanner
 			v-if="!hasModelConfigured"
 			variant="warning"
-			icon="plug"
+			icon="ai"
 			title="No AI model selected"
 			message="Configure a local WebGPU model or OpenAI-compatible API key in Settings to start an interview."
 		>

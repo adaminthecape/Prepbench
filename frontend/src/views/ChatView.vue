@@ -83,7 +83,7 @@ onMounted(() => {
 <template>
 	<main class="chat-view">
 		<UiPageHeader
-			icon="assistant"
+			icon="ai"
 			title="AI Chat"
 			subtitle="Chat with your selected AI provider or local in-browser model."
 		/>

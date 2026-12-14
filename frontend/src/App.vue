@@ -42,7 +42,7 @@ const VIEW_LABELS: Record<ActiveView, { label: string; icon: BottomNavBreadcrumb
 	library: { label: 'Library', icon: 'folder-open' },
 	interview: { label: 'Mock Interview', icon: 'mic' },
 	scorecard: { label: 'Scorecard', icon: 'check' },
-	chat: { label: 'AI Chat', icon: 'assistant' },
+	chat: { label: 'AI Chat', icon: 'ai' },
 	'voice-test': { label: 'Voice Test', icon: 'volume-high' },
 	settings: { label: 'Settings', icon: 'cog' },
 };

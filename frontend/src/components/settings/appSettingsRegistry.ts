@@ -11,7 +11,7 @@ export const APP_SETTINGS_CATEGORIES: readonly CategorizedNavItem[] = [
 		id: 'ai',
 		label: 'AI Integrations',
 		description: 'Configure AI providers, API keys, and active models.',
-		icon: 'plug',
+		icon: 'ai',
 		keywords: ['ai', 'integration', 'openai', 'model', 'api key', 'provider'],
 	},
 	{
@@ -39,7 +39,7 @@ export const APP_SETTINGS_CATEGORIES: readonly CategorizedNavItem[] = [
 		id: 'advanced',
 		label: 'Advanced',
 		description: 'Experimental tools, diagnostics, and settings.json inspection.',
-		icon: 'assistant',
+		icon: 'ai',
 		keywords: ['advanced', 'experimental', 'voice', 'tts', 'kokoro', 'test', 'diagnostics', 'settings.json', 'config', 'raw', 'json'],
 	},
 ];

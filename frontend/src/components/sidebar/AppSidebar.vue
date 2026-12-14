@@ -49,7 +49,7 @@ const navItems: readonly { id: ActiveView; label: string; icon: AppIconName }[] 
 	{ id: 'library', label: 'Library', icon: 'folder-open' },
 	{ id: 'interview', label: 'Mock Interview', icon: 'mic' },
 	{ id: 'scorecard', label: 'Scorecard', icon: 'check' },
-	{ id: 'chat', label: 'AI Chat', icon: 'assistant' },
+	{ id: 'chat', label: 'AI Chat', icon: 'ai' },
 	{ id: 'voice-test', label: 'Voice Test', icon: 'volume-high' },
 ];
 </script>

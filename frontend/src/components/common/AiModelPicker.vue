@@ -129,7 +129,7 @@ onUnmounted(() => {
 				:aria-label="ariaLabel"
 				@click="toggleOpen"
 			>
-				<AppIcon name="plug" class="trigger-icon" />
+				<AppIcon name="ai" class="trigger-icon" />
 				<span v-if="integrationEntries.length === 0" class="trigger-placeholder">
 					No integrations
 				</span>

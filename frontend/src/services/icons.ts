@@ -8,6 +8,7 @@ import {
 	faBell,
 	faBoltLightning,
 	faBoxesStacked,
+	faBrain,
 	faBullseye,
 	faCamera,
 	faCheck,
@@ -24,6 +25,7 @@ import {
 	faFolder,
 	faFolderOpen,
 	faMagnifyingGlass,
+	faMicrochip,
 	faMicrophone,
 	faPalette,
 	faPaperPlane,
@@ -32,6 +34,7 @@ import {
 	faPlay,
 	faPlug,
 	faPlus,
+	faRobot,
 	faRotateLeft,
 	faStop,
 	faTrash,
@@ -52,7 +55,9 @@ library.add(
 	faArrowUpRightFromSquare,
 	faBars,
 	faBell,
+	faBoltLightning,
 	faBoxesStacked,
+	faBrain,
 	faBullseye,
 	faCamera,
 	faCheck,
@@ -69,6 +74,7 @@ library.add(
 	faFolder,
 	faFolderOpen,
 	faMagnifyingGlass,
+	faMicrochip,
 	faMicrophone,
 	faPalette,
 	faPaperPlane,
@@ -77,6 +83,7 @@ library.add(
 	faPlay,
 	faPlug,
 	faPlus,
+	faRobot,
 	faRotateLeft,
 	faStop,
 	faTrash,
@@ -84,7 +91,6 @@ library.add(
 	faVolumeXmark,
 	faWandMagicSparkles,
 	faWifi,
-	faBoltLightning,
 	faXmark,
 );
 
@@ -126,7 +132,7 @@ export type AppIconName =
 	| 'volume-high'
 	| 'volume-mute'
 	| 'wifi'
-	| 'assistant'
+	| 'ai'
 	| 'generate'
 	| 'close';
 
@@ -168,7 +174,7 @@ const ICON_MAP: Record<AppIconName, [string, string]> = {
 	'volume-high': ['fas', 'volume-high'],
 	'volume-mute': ['fas', 'volume-xmark'],
 	wifi: ['fas', 'wifi'],
-	assistant: ['fas', 'bolt-lightning'],
+	ai: ['fas', 'bolt-lightning'],
 	generate: ['fas', 'wand-magic-sparkles'],
 	close: ['fas', 'xmark'],
 };
