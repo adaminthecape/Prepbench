@@ -219,12 +219,16 @@ onMounted(() => {
 				:models-fallback-reason="appState.modelsFallbackReason"
 				:ai-selection-disabled="appState.loading"
 				:model-load="appState.modelLoad"
+				:selected-voice="selectedVoice"
+				:voice-options="voiceOptions"
 				@close="closeSidebar"
 				@navigate="handleNavigate"
 				@select-integration="(id) => void selectIntegration(id)"
 				@select-model="(model) => void setIntegrationModel(model)"
 				@refresh-models="() => void refreshModels()"
 				@open-easy-setup="openEasySetup"
+				@select-voice="setSelectedVoice"
+				@open-easy-voice-setup="openEasyVoiceSetup"
 			/>
 		</template>
 

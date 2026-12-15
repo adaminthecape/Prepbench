@@ -6,9 +6,11 @@ import { APP_META } from '@/config/appMeta.js';
 import AppIcon from '@/components/common/AppIcon.vue';
 import SidebarAiPicker from '@/components/sidebar/SidebarAiPicker.vue';
 import SidebarModelLoad from '@/components/sidebar/SidebarModelLoad.vue';
+import SidebarVoicePicker from '@/components/sidebar/SidebarVoicePicker.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiSidebarDrawer from '@/components/ui/UiSidebarDrawer.vue';
 import type { AppIconName } from '@/services/icons.js';
+import type { VoicePickerOption } from '@/state/voiceState.js';
 
 withDefaults(
 	defineProps<{
@@ -23,6 +25,8 @@ withDefaults(
 		modelsFallbackReason?: string | null;
 		aiSelectionDisabled?: boolean;
 		modelLoad?: ModelLoadStatus;
+		selectedVoice?: string;
+		voiceOptions?: readonly VoicePickerOption[];
 	}>(),
 	{
 		persistent: false,
@@ -33,6 +37,8 @@ withDefaults(
 		modelsLoading: false,
 		modelsFallbackReason: null,
 		aiSelectionDisabled: false,
+		selectedVoice: '',
+		voiceOptions: () => [],
 	},
 );
 
@@ -43,6 +49,8 @@ const emit = defineEmits<{
 	selectModel: [model: string];
 	refreshModels: [];
 	openEasySetup: [];
+	selectVoice: [voiceId: string];
+	openEasyVoiceSetup: [];
 }>();
 
 const navItems: readonly { id: ActiveView; label: string; icon: AppIconName }[] = [
@@ -86,6 +94,13 @@ const navItems: readonly { id: ActiveView; label: string; icon: AppIconName }[] 
 		<template #footer>
 			<div class="sidebar-footer">
 				<SidebarModelLoad v-if="modelLoad" :status="modelLoad" />
+				<SidebarVoicePicker
+					v-if="voiceOptions.length > 0"
+					:selected-voice="selectedVoice"
+					:options="voiceOptions"
+					@select-voice="(voiceId) => emit('selectVoice', voiceId)"
+					@open-easy-voice-setup="emit('openEasyVoiceSetup')"
+				/>
 				<SidebarAiPicker
 					:integrations="integrations"
 					:selected-integration-id="selectedIntegrationId"
