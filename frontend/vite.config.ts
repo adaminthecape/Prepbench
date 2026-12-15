@@ -23,6 +23,9 @@ export default defineConfig({
 	optimizeDeps: {
 		exclude: ['sharp'],
 	},
+	worker: {
+		format: 'es',
+	},
 	server: {
 		port: 3161,
 		strictPort: true,
