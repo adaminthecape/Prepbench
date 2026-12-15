@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { stopSpeaking } from '@/services/tts.js';
+import { isAnyTtsSupported } from '@/services/tts.js';
 import {
 	clearInterviewError,
 	finishInterview,
@@ -8,6 +8,8 @@ import {
 	retryLastMessage,
 	setAutoSpeak,
 	skipToNextQuestion,
+	speakTurn,
+	stopInterviewerSpeech,
 	submitAnswer,
 	useInterviewState,
 } from '@/state/interviewState.js';
@@ -25,6 +27,8 @@ import UiProgressBar from '@/components/ui/UiProgressBar.vue';
 
 const { state } = useInterviewState();
 const { voiceLoadStatus } = useVoiceState();
+const ttsSupported = isAnyTtsSupported();
+
 const voiceBannerTitle = computed(() => {
 	const status = voiceLoadStatus.value;
 	if (status.state !== 'loading') return '';
@@ -39,6 +43,18 @@ const voiceBannerTitle = computed(() => {
 	return 'Loading voice model…';
 });
 
+function getTurnSpeechLabel(turnId: string): string {
+	if (state.speakingTurnId !== turnId || state.ttsStatus === 'idle') {
+		return 'Listen';
+	}
+	if (state.ttsStatus === 'loading') {
+		return 'Loading voice…';
+	}
+	if (state.ttsStatus === 'synthesizing') {
+		return 'Synthesizing…';
+	}
+	return 'Stop';
+}
 
 const draftAnswer = ref('');
 const feedRef = ref<HTMLElement | null>(null);
@@ -108,7 +124,7 @@ onMounted(() => {
 
 onUnmounted(() => {
 	if (timerId !== null) clearInterval(timerId);
-	stopSpeaking();
+	stopInterviewerSpeech();
 });
 </script>
 
@@ -212,7 +228,23 @@ onUnmounted(() => {
 						<UiBadge v-else :variant="turn.role === 'interviewer' ? 'accent' : 'default'">
 							{{ turn.role === 'interviewer' ? 'Interviewer' : 'You' }}
 						</UiBadge>
-						<span class="turn-meta">Q{{ turn.questionIndex + 1 }} · {{ turn.stage }}</span>
+						<div class="turn-header-right">
+							<UiButton
+								v-if="turn.role === 'interviewer' && ttsSupported"
+								variant="ghost"
+								size="xs"
+								:icon="state.speakingTurnId === turn.id && state.ttsStatus !== 'idle' ? 'stop' : 'volume-high'"
+								:aria-label="
+									state.speakingTurnId === turn.id && state.ttsStatus !== 'idle'
+										? 'Stop speaking'
+										: 'Listen to interviewer message'
+								"
+								@click="speakTurn(turn.id, turn.content)"
+							>
+								{{ getTurnSpeechLabel(turn.id) }}
+							</UiButton>
+							<span class="turn-meta">Q{{ turn.questionIndex + 1 }} · {{ turn.stage }}</span>
+						</div>
 					</div>
 					<MarkdownViewer :content="turn.content" />
 				</article>
@@ -424,7 +456,14 @@ onUnmounted(() => {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	gap: var(--space-sm);
 	margin-bottom: var(--space-xs);
+}
+
+.turn-header-right {
+	display: flex;
+	align-items: center;
+	gap: var(--space-xs);
 }
 
 .turn-meta {

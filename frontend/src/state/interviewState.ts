@@ -16,6 +16,8 @@ import { setSelectedVoice, useVoiceState } from '@/state/voiceState.js';
 
 const { selectedVoice } = useVoiceState();
 
+export type InterviewTtsStatus = 'idle' | 'loading' | 'synthesizing' | 'speaking';
+
 interface InterviewState {
 	templates: InterviewTemplate[];
 	sessions: InterviewSession[];
@@ -26,6 +28,8 @@ interface InterviewState {
 	streamingReply: string;
 	error: string | null;
 	autoSpeak: boolean;
+	speakingTurnId: string | null;
+	ttsStatus: InterviewTtsStatus;
 }
 
 const state = reactive<InterviewState>({
@@ -38,6 +42,8 @@ const state = reactive<InterviewState>({
 	streamingReply: '',
 	error: null,
 	autoSpeak: true,
+	speakingTurnId: null,
+	ttsStatus: 'idle',
 });
 
 async function getInterviewService(): Promise<InterviewService> {
@@ -45,16 +51,56 @@ async function getInterviewService(): Promise<InterviewService> {
 	return new InterviewService(appService);
 }
 
+export function stopInterviewerSpeech(): void {
+	stopSpeaking();
+	state.speakingTurnId = null;
+	state.ttsStatus = 'idle';
+}
+
+export function speakTurn(turnId: string, content: string): void {
+	const trimmed = content.trim();
+	if (!trimmed) return;
+	if (state.speakingTurnId === turnId && state.ttsStatus !== 'idle') {
+		stopInterviewerSpeech();
+		return;
+	}
+	primeTtsAudioPlayback();
+	state.speakingTurnId = turnId;
+	state.ttsStatus = 'speaking';
+	void speakWithVoice(trimmed, selectedVoice.value, {
+		onStart: () => {
+			if (state.speakingTurnId === turnId) {
+				state.ttsStatus = 'speaking';
+			}
+		},
+		onProgress: (progress) => {
+			if (state.speakingTurnId !== turnId) return;
+			if (progress.status === 'playing') {
+				state.ttsStatus = 'speaking';
+			} else if (progress.status === 'synthesizing') {
+				state.ttsStatus = 'synthesizing';
+			} else {
+				state.ttsStatus = 'loading';
+			}
+		},
+		onEnd: () => {
+			if (state.speakingTurnId === turnId) {
+				state.speakingTurnId = null;
+				state.ttsStatus = 'idle';
+			}
+		},
+		onVoiceFallback: (voiceId) => setSelectedVoice(voiceId),
+		onError: (msg) => {
+			state.error = msg;
+		},
+	});
+}
+
 function speakLatestInterviewerTurn(session: InterviewSession): void {
 	if (!state.autoSpeak) return;
 	const lastTurn = session.turns[session.turns.length - 1];
 	if (lastTurn?.role === 'interviewer' && lastTurn.content.trim()) {
-		void speakWithVoice(lastTurn.content, selectedVoice.value, {
-			onVoiceFallback: (voiceId) => setSelectedVoice(voiceId),
-			onError: (msg) => {
-				state.error = msg;
-			},
-		});
+		speakTurn(lastTurn.id, lastTurn.content);
 	}
 }
 
@@ -91,7 +137,7 @@ export async function loadInterviewData(): Promise<void> {
 export async function startInterview(
 	options: Omit<StartInterviewOptions, 'onContentDelta'>,
 ): Promise<boolean> {
-	stopSpeaking();
+	stopInterviewerSpeech();
 	if (state.autoSpeak) {
 		primeTtsAudioPlayback();
 	}
@@ -122,7 +168,7 @@ export async function startInterview(
 }
 
 export async function openSession(sessionId: string): Promise<void> {
-	stopSpeaking();
+	stopInterviewerSpeech();
 	state.loading = true;
 	state.error = null;
 	try {
@@ -145,7 +191,7 @@ export async function submitAnswer(answerText: string): Promise<boolean> {
 	if (!state.activeSession) return false;
 	const trimmed = answerText.trim();
 	if (!trimmed) return false;
-	stopSpeaking();
+	stopInterviewerSpeech();
 	if (state.autoSpeak) {
 		primeTtsAudioPlayback();
 	}
@@ -206,7 +252,7 @@ export async function retryLastMessage(): Promise<boolean> {
 	}
 	if (lastCandidateIdx === -1) return false;
 
-	stopSpeaking();
+	stopInterviewerSpeech();
 	if (state.autoSpeak) {
 		primeTtsAudioPlayback();
 	}
@@ -245,7 +291,7 @@ export async function retryLastMessage(): Promise<boolean> {
 
 export async function skipToNextQuestion(): Promise<boolean> {
 	if (!state.activeSession || state.submitting) return false;
-	stopSpeaking();
+	stopInterviewerSpeech();
 	if (state.autoSpeak) {
 		primeTtsAudioPlayback();
 	}
@@ -291,7 +337,7 @@ export async function requestHint(): Promise<void> {
 
 export async function finishInterview(): Promise<void> {
 	if (!state.activeSession) return;
-	stopSpeaking();
+	stopInterviewerSpeech();
 	state.submitting = true;
 	state.streamingReply = '';
 	state.error = null;
@@ -331,7 +377,7 @@ export async function deleteSession(sessionId: string): Promise<void> {
 export function setAutoSpeak(enabled: boolean): void {
 	state.autoSpeak = enabled;
 	if (!enabled) {
-		stopSpeaking();
+		stopInterviewerSpeech();
 	}
 }
 
@@ -432,6 +478,8 @@ export function useInterviewState() {
 		finishInterview,
 		deleteSession,
 		setAutoSpeak,
+		speakTurn,
+		stopInterviewerSpeech,
 		clearInterviewError,
 		exportSessionMarkdown,
 		summarizeJobDescription,

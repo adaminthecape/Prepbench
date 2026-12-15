@@ -5,6 +5,7 @@ import {
 	synthesizeBrowserSpeech,
 	terminateBrowserTtsWorker,
 	type BrowserTtsSynthesisResult,
+	type TtsLoadProgress,
 } from './browserTts.js';
 import { resolvePreferredTtsDevice } from './platform.js';
 
@@ -13,6 +14,7 @@ export interface SpeakOptions {
 	pitch?: number;
 	onStart?: () => void;
 	onEnd?: () => void;
+	onProgress?: (progress: TtsLoadProgress) => void;
 	onError?: (message: string) => void;
 	onVoiceFallback?: (voiceId: string) => void;
 }
@@ -479,7 +481,11 @@ export async function speakWithVoice(
 					KOKORO_MODEL_ID,
 					device,
 					chunks[i],
-					undefined,
+					(progress) => {
+						if (gen === currentGeneration) {
+							options.onProgress?.(progress);
+						}
+					},
 					{
 						engine: 'kokoro',
 						voice: voiceId,
@@ -512,6 +518,7 @@ export async function speakWithVoice(
 					.catch(() => null);
 			}
 
+			options.onProgress?.({ status: 'playing' });
 			await playWavUrl(result.audioUrl, gen, options);
 		}
 
