@@ -6,9 +6,11 @@ import { APP_META } from '@/config/appMeta.js';
 import AppIcon from '@/components/common/AppIcon.vue';
 import SidebarAiPicker from '@/components/sidebar/SidebarAiPicker.vue';
 import SidebarModelLoad from '@/components/sidebar/SidebarModelLoad.vue';
+import SidebarVoiceLoad from '@/components/sidebar/SidebarVoiceLoad.vue';
 import SidebarVoicePicker from '@/components/sidebar/SidebarVoicePicker.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiSidebarDrawer from '@/components/ui/UiSidebarDrawer.vue';
+import type { VoiceModelLoadStatus } from '@/services/browserTts.js';
 import type { AppIconName } from '@/services/icons.js';
 import type { VoicePickerOption } from '@/state/voiceState.js';
 
@@ -25,6 +27,7 @@ withDefaults(
 		modelsFallbackReason?: string | null;
 		aiSelectionDisabled?: boolean;
 		modelLoad?: ModelLoadStatus;
+		voiceLoad?: VoiceModelLoadStatus;
 		selectedVoice?: string;
 		voiceOptions?: readonly VoicePickerOption[];
 	}>(),
@@ -94,6 +97,7 @@ const navItems: readonly { id: ActiveView; label: string; icon: AppIconName }[] 
 		<template #footer>
 			<div class="sidebar-footer">
 				<SidebarModelLoad v-if="modelLoad" :status="modelLoad" />
+				<SidebarVoiceLoad v-if="voiceLoad" :status="voiceLoad" />
 				<SidebarVoicePicker
 					v-if="voiceOptions.length > 0"
 					:selected-voice="selectedVoice"

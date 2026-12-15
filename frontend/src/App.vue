@@ -62,6 +62,7 @@ const {
 const {
 	selectedVoice,
 	voiceOptions,
+	voiceLoadStatus,
 	setSelectedVoice,
 	initVoiceFromConfig,
 } = useVoiceState();
@@ -219,6 +220,7 @@ onMounted(() => {
 				:models-fallback-reason="appState.modelsFallbackReason"
 				:ai-selection-disabled="appState.loading"
 				:model-load="appState.modelLoad"
+				:voice-load="voiceLoadStatus"
 				:selected-voice="selectedVoice"
 				:voice-options="voiceOptions"
 				@close="closeSidebar"

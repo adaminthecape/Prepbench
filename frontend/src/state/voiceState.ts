@@ -2,7 +2,12 @@ import { computed, readonly, ref } from 'vue';
 import { AppVoiceSettings } from '../../../src/core/config/app-config.js';
 import { isVoiceName } from '../../../src/core/speech/voices.js';
 import { getAppService } from '../services/tauriApp.js';
-import { KOKORO_VOICES } from '../services/browserTts.js';
+import {
+	getBrowserTtsLoadStatus,
+	KOKORO_VOICES,
+	subscribeBrowserTtsLoadStatus,
+	type VoiceModelLoadStatus,
+} from '../services/browserTts.js';
 import { isConstrainedDevice, shouldDefaultToKokoro } from '../services/platform.js';
 import { isTtsSupported as isWebSpeechSupported } from '../services/tts.js';
 
@@ -45,7 +50,12 @@ function readStoredVoice(): string {
 }
 
 const selectedVoice = ref<string>(readStoredVoice());
+const voiceLoadStatus = ref<VoiceModelLoadStatus>(getBrowserTtsLoadStatus());
 let configInitPromise: Promise<void> | null = null;
+
+subscribeBrowserTtsLoadStatus((next) => {
+	voiceLoadStatus.value = next;
+});
 
 const voiceOptions = computed<readonly VoicePickerOption[]>(() => {
 	const constrained = isConstrainedDevice();
@@ -126,6 +136,7 @@ export function useVoiceState() {
 		selectedVoice: readonly(selectedVoice),
 		selectedVoiceLabel,
 		voiceOptions,
+		voiceLoadStatus: readonly(voiceLoadStatus),
 		setSelectedVoice,
 		initVoiceFromConfig,
 	};

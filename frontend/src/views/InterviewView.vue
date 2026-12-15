@@ -12,6 +12,7 @@ import {
 	useInterviewState,
 } from '@/state/interviewState.js';
 import { navigateTo } from '@/state/navigationState.js';
+import { useVoiceState } from '@/state/voiceState.js';
 import AppIcon from '@/components/common/AppIcon.vue';
 import MarkdownViewer from '@/components/common/MarkdownViewer.vue';
 import VoiceTextInput from '@/components/speech/VoiceTextInput.vue';
@@ -23,6 +24,21 @@ import UiPageHeader from '@/components/ui/UiPageHeader.vue';
 import UiProgressBar from '@/components/ui/UiProgressBar.vue';
 
 const { state } = useInterviewState();
+const { voiceLoadStatus } = useVoiceState();
+const voiceBannerTitle = computed(() => {
+	const status = voiceLoadStatus.value;
+	if (status.state !== 'loading') return '';
+	if (status.phase === 'downloading') {
+		return status.progress !== null
+			? `Downloading voice model (${status.progress}%)…`
+			: 'Downloading voice model…';
+	}
+	if (status.phase === 'synthesizing') {
+		return 'Synthesizing interviewer voice…';
+	}
+	return 'Loading voice model…';
+});
+
 
 const draftAnswer = ref('');
 const feedRef = ref<HTMLElement | null>(null);
@@ -145,6 +161,28 @@ onUnmounted(() => {
 					</div>
 				</div>
 				<UiProgressBar :value="progressPercent" label="Interview progress" />
+			</UiCard>
+
+			<UiCard
+				v-if="voiceLoadStatus.state === 'loading'"
+				padding="sm"
+				class="voice-status-strip"
+				role="status"
+				aria-live="polite"
+			>
+				<div class="voice-status-meta">
+					<span class="voice-status-label">
+						<AppIcon name="volume-high" class="voice-status-icon" />
+						<span>{{ voiceBannerTitle }}</span>
+					</span>
+					<span v-if="voiceLoadStatus.file" class="voice-status-file">
+						{{ voiceLoadStatus.file }}
+					</span>
+				</div>
+				<UiProgressBar
+					:value="voiceLoadStatus.progress"
+					label="Voice model loading progress"
+				/>
 			</UiCard>
 
 			<UiBanner
@@ -299,6 +337,44 @@ onUnmounted(() => {
 .status-badges {
 	display: flex;
 	gap: var(--space-xs);
+}
+
+.voice-status-strip {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-xs);
+	flex-shrink: 0;
+}
+
+.voice-status-meta {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-sm);
+	min-width: 0;
+}
+
+.voice-status-label {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-xs);
+	font-size: 0.82rem;
+	font-weight: 500;
+	color: var(--text-h);
+}
+
+.voice-status-icon {
+	color: var(--accent);
+}
+
+.voice-status-file {
+	font-size: 0.75rem;
+	color: var(--text);
+	opacity: 0.75;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-width: 0;
 }
 
 .transcript-feed {

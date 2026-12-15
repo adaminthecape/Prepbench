@@ -93,6 +93,50 @@ export interface TtsLoadProgress {
 	progress?: number;
 }
 
+export type VoiceModelLoadPhase = 'downloading' | 'initializing' | 'synthesizing';
+
+export type VoiceModelLoadStatus =
+	| { state: 'idle' }
+	| {
+			state: 'loading';
+			modelId: string;
+			progress: number | null;
+			file?: string;
+			phase: VoiceModelLoadPhase;
+	  }
+	| { state: 'ready'; modelId: string }
+	| { state: 'error'; modelId: string; message: string };
+
+type VoiceLoadListener = (status: VoiceModelLoadStatus) => void;
+
+let currentVoiceLoadStatus: VoiceModelLoadStatus = { state: 'idle' };
+const voiceLoadListeners = new Set<VoiceLoadListener>();
+
+function emitVoiceLoadStatus(next: VoiceModelLoadStatus): void {
+	currentVoiceLoadStatus = next;
+	for (const listener of voiceLoadListeners) {
+		try {
+			listener(next);
+		} catch {
+			// Ignore listener errors
+		}
+	}
+}
+
+/** Returns the current in-browser neural TTS model load/synthesis status. */
+export function getBrowserTtsLoadStatus(): VoiceModelLoadStatus {
+	return currentVoiceLoadStatus;
+}
+
+/** Subscribes to neural TTS model load/synthesis status updates. Returns an unsubscribe function. */
+export function subscribeBrowserTtsLoadStatus(listener: VoiceLoadListener): () => void {
+	voiceLoadListeners.add(listener);
+	listener(currentVoiceLoadStatus);
+	return () => {
+		voiceLoadListeners.delete(listener);
+	};
+}
+
 export const DEFAULT_TTS_LOAD_STALL_TIMEOUT_MS = 45_000;
 export const DEFAULT_TTS_SYNTHESIS_TIMEOUT_MS = 25_000;
 
@@ -134,6 +178,7 @@ type WorkerResponse =
 	| { id: number; type: 'error'; message: string };
 
 interface PendingRequest {
+	modelId: string;
 	resolve: (value: WorkerResponse) => void;
 	reject: (err: Error) => void;
 	onProgress?: (progress: TtsLoadProgress) => void;
@@ -178,6 +223,7 @@ export function terminateBrowserTtsWorker(reason = 'TTS worker terminated.'): vo
 	if (pendingRequests.size > 0) {
 		rejectAllPending(new Error(reason));
 	}
+	emitVoiceLoadStatus({ state: 'idle' });
 }
 
 function armRequestTimeout(id: number, pending: PendingRequest, timeoutMs: number, message: string): void {
@@ -198,6 +244,7 @@ function armRequestTimeout(id: number, pending: PendingRequest, timeoutMs: numbe
 			}
 			workerInstance = null;
 		}
+		emitVoiceLoadStatus({ state: 'error', modelId: pending.modelId, message });
 		rejectAllPending(err);
 	}, timeoutMs);
 }
@@ -225,6 +272,12 @@ function getTtsWorker(): Worker {
 						pending.synthesisTimeoutMs,
 						'Neural voice synthesis timed out on this device.',
 					);
+					emitVoiceLoadStatus({
+						state: 'loading',
+						modelId: pending.modelId,
+						progress: null,
+						phase: 'synthesizing',
+					});
 				} else if (pending.phase === 'loading') {
 					armRequestTimeout(
 						msg.id,
@@ -232,6 +285,17 @@ function getTtsWorker(): Worker {
 						pending.loadStallTimeoutMs,
 						'Neural voice model loading stalled.',
 					);
+					const numericProgress =
+						typeof msg.progress.progress === 'number' && Number.isFinite(msg.progress.progress)
+							? Math.min(100, Math.max(0, Math.round(msg.progress.progress)))
+							: null;
+					emitVoiceLoadStatus({
+						state: 'loading',
+						modelId: pending.modelId,
+						progress: numericProgress,
+						file: msg.progress.file,
+						phase: numericProgress !== null ? 'downloading' : 'initializing',
+					});
 				}
 				pending.onProgress?.(msg.progress);
 				return;
@@ -239,13 +303,22 @@ function getTtsWorker(): Worker {
 			clearPendingTimer(pending);
 			pendingRequests.delete(msg.id);
 			if (msg.type === 'error') {
+				emitVoiceLoadStatus({
+					state: 'error',
+					modelId: pending.modelId,
+					message: msg.message,
+				});
 				pending.reject(new Error(msg.message));
 				return;
+			}
+			if (pendingRequests.size === 0) {
+				emitVoiceLoadStatus({ state: 'ready', modelId: pending.modelId });
 			}
 			pending.resolve(msg);
 		});
 		const handleWorkerFailure = (message: string) => {
 			const err = new Error(message);
+			const firstModelId = pendingRequests.values().next().value?.modelId ?? KOKORO_MODEL_ID;
 			if (workerInstance) {
 				try {
 					workerInstance.terminate();
@@ -254,6 +327,7 @@ function getTtsWorker(): Worker {
 				}
 				workerInstance = null;
 			}
+			emitVoiceLoadStatus({ state: 'error', modelId: firstModelId, message });
 			rejectAllPending(err);
 		};
 		workerInstance.addEventListener('error', (event) => {
@@ -273,10 +347,20 @@ function sendWorkerRequest(
 ): Promise<WorkerResponse> {
 	const worker = getTtsWorker();
 	const id = nextRequestId++;
+	const modelId = typeof payload.modelId === 'string' ? payload.modelId : KOKORO_MODEL_ID;
 	const loadStallTimeoutMs = timeouts?.loadStallTimeoutMs ?? DEFAULT_TTS_LOAD_STALL_TIMEOUT_MS;
 	const synthesisTimeoutMs = timeouts?.synthesisTimeoutMs ?? DEFAULT_TTS_SYNTHESIS_TIMEOUT_MS;
+	if (currentVoiceLoadStatus.state !== 'loading') {
+		emitVoiceLoadStatus({
+			state: 'loading',
+			modelId,
+			progress: null,
+			phase: 'initializing',
+		});
+	}
 	return new Promise<WorkerResponse>((resolve, reject) => {
 		const pending: PendingRequest = {
+			modelId,
 			resolve,
 			reject,
 			onProgress,
