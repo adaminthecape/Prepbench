@@ -18,6 +18,7 @@ import {
 	summarizeResumeContext,
 	useInterviewState,
 } from '@/state/interviewState.js';
+import { useModelLoadState } from '@/state/modelLoadState.js';
 import DeleteButton from '@/components/common/DeleteButton.vue';
 import UiBadge from '@/components/ui/UiBadge.vue';
 import UiBanner from '@/components/ui/UiBanner.vue';
@@ -27,6 +28,7 @@ import UiHeading from '@/components/ui/UiHeading.vue';
 import UiInput from '@/components/ui/UiInput.vue';
 import UiModal from '@/components/ui/UiModal.vue';
 import UiPageHeader from '@/components/ui/UiPageHeader.vue';
+import UiProgressModal from '@/components/ui/UiProgressModal.vue';
 import UiSelect from '@/components/ui/UiSelect.vue';
 import UiTextarea from '@/components/ui/UiTextarea.vue';
 import UiTextTrimModal from '@/components/ui/UiTextTrimModal.vue';
@@ -41,6 +43,7 @@ const emit = defineEmits<{
 }>();
 
 const { state } = useInterviewState();
+const { status: modelLoad } = useModelLoadState();
 
 type TemplateSummary = Pick<
 	InterviewTemplate,
@@ -91,7 +94,40 @@ const jdPreprocessingSkipped = ref(false);
 const resumePreprocessingSkipped = ref(false);
 let pendingPasteTarget: TrimTarget | null = null;
 
+const startingTemplateName = ref<string | null>(null);
+
 const hasModelConfigured = computed(() => Boolean(props.selectedModel?.trim()));
+const isStartingInterview = computed(
+	() => state.submitting && startingTemplateName.value !== null,
+);
+const startProgressTitle = computed(() =>
+	startingTemplateName.value
+		? `Starting ${startingTemplateName.value}`
+		: 'Starting Interview',
+);
+const startProgressValue = computed<number | null>(() =>
+	modelLoad.value.state === 'loading' ? modelLoad.value.progress : null,
+);
+const startProgressMessage = computed(() => {
+	if (modelLoad.value.state === 'loading') {
+		return modelLoad.value.progress === null
+			? 'Preparing local AI model...'
+			: 'Downloading local AI model...';
+	}
+	if (state.streamingReply.trim().length > 0) {
+		return 'Generating your opening interview question...';
+	}
+	return 'Preparing your interview session...';
+});
+const startProgressDetail = computed(() => {
+	if (modelLoad.value.state === 'loading') {
+		return modelLoad.value.file ?? modelLoad.value.modelId;
+	}
+	if (props.selectedModel?.trim()) {
+		return `Using ${props.selectedModel.trim()}`;
+	}
+	return 'Connecting to your AI model...';
+});
 const activeTrimMeta = computed(() => TRIM_TARGET_META[trimTarget.value]);
 const savedJds = computed(() => state.documents.filter((d) => d.kind === 'jd'));
 const savedCvs = computed(() => state.documents.filter((d) => d.kind === 'cv'));
@@ -209,23 +245,32 @@ async function handleQuickStart(template: TemplateSummary): Promise<void> {
 		openSetupModal(template);
 		return;
 	}
-	await startInterview({ templateId: template.id });
+	startingTemplateName.value = template.name;
+	try {
+		await startInterview({ templateId: template.id });
+	} finally {
+		startingTemplateName.value = null;
+	}
 }
 
 async function handleConfirmCustomStart(): Promise<void> {
 	if (!selectedTemplate.value) return;
-	const ok = await startInterview({
-		templateId: selectedTemplate.value.id,
-		role: customRole.value,
-		seniority: customSeniority.value,
-		targetQuestions: Number(customQuestions.value) || selectedTemplate.value.questionCount,
-		jobDescription: customJd.value,
-		skipJobDescriptionPreprocessing: jdPreprocessingSkipped.value,
-		resumeContext: customResume.value,
-		skipResumePreprocessing: resumePreprocessingSkipped.value,
-	});
-	if (ok) {
-		modalOpen.value = false;
+	const template = selectedTemplate.value;
+	modalOpen.value = false;
+	startingTemplateName.value = template.name;
+	try {
+		await startInterview({
+			templateId: template.id,
+			role: customRole.value,
+			seniority: customSeniority.value,
+			targetQuestions: Number(customQuestions.value) || template.questionCount,
+			jobDescription: customJd.value,
+			skipJobDescriptionPreprocessing: jdPreprocessingSkipped.value,
+			resumeContext: customResume.value,
+			skipResumePreprocessing: resumePreprocessingSkipped.value,
+		});
+	} finally {
+		startingTemplateName.value = null;
 	}
 }
 
@@ -466,6 +511,16 @@ onMounted(() => {
 			@confirm="handleConfirmTrimSummary"
 			@keep-original="handleKeepOriginalField"
 			@retry="void startTrimModal(trimTarget)"
+		/>
+
+		<UiProgressModal
+			:open="isStartingInterview"
+			:title="startProgressTitle"
+			:message="startProgressMessage"
+			:detail="startProgressDetail"
+			:progress="startProgressValue"
+			progress-label="Starting interview"
+			icon="ai"
 		/>
 	</main>
 </template>
