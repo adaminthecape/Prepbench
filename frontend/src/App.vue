@@ -5,17 +5,21 @@ import AppSidebar from '@/components/sidebar/AppSidebar.vue';
 import BottomNavBar, { type BottomNavBreadcrumbItem } from '@/components/sidebar/BottomNavBar.vue';
 import DemoScreenshotButton from '@/components/common/DemoScreenshotButton.vue';
 import EasyAiSetupModal from '@/components/common/EasyAiSetupModal.vue';
+import EasyVoiceSetupModal from '@/components/common/EasyVoiceSetupModal.vue';
 import UiAppShell from '@/components/ui/UiAppShell.vue';
 import { APP_META } from '@/config/appMeta.js';
 import { getCloudDemoConfig } from '@/services/cloudDemo.js';
 import { buildScreenshotLocationName, isDemoScreenshotEnabled } from '@/services/screenshot.js';
+import { isAnyTtsSupported } from '@/services/tts.js';
 import { useAppState } from '@/state/appState.js';
 import { resetCloudDemoBanner } from '@/state/cloudDemoBannerState.js';
 import { useEasySetupState } from '@/state/easySetupState.js';
+import { useEasyVoiceSetupState } from '@/state/easyVoiceSetupState.js';
 import { useNavigationHistory } from '@/state/navigationHistory.js';
 import { useNavigationState, type ActiveView } from '@/state/navigationState.js';
 import { useSidebarShellState } from '@/state/sidebarShellState.js';
 import { useThemeState } from '@/state/themeState.js';
+import { useVoiceState } from '@/state/voiceState.js';
 import { useWelcomeState } from '@/state/welcomeState.js';
 import ChatView from '@/views/ChatView.vue';
 import HomeView from '@/views/HomeView.vue';
@@ -50,6 +54,18 @@ const {
 	openEasySetup,
 	closeEasySetup,
 } = useEasySetupState();
+const {
+	isOpen: easyVoiceSetupOpen,
+	openEasyVoiceSetup,
+	closeEasyVoiceSetup,
+} = useEasyVoiceSetupState();
+const {
+	selectedVoice,
+	voiceOptions,
+	setSelectedVoice,
+	initVoiceFromConfig,
+} = useVoiceState();
+const ttsSupported = isAnyTtsSupported();
 
 const VIEW_LABELS: Record<ActiveView, { label: string; icon: BottomNavBreadcrumbItem['icon'] }> = {
 	home: { label: 'Home', icon: 'file' },
@@ -177,6 +193,7 @@ watch(
 
 onMounted(() => {
 	void initializeAppState();
+	void initVoiceFromConfig();
 });
 </script>
 
@@ -259,6 +276,15 @@ onMounted(() => {
 				@select-model="(model) => void setIntegrationModel(model)"
 				@add-in-browser="(model) => void handleAddInBrowserIntegration(model)"
 				@enable-cloud-demo="(model) => void handleEnableCloudDemo(model)"
+			/>
+			<EasyVoiceSetupModal
+				:open="easyVoiceSetupOpen"
+				:selected-voice="selectedVoice"
+				:options="voiceOptions"
+				:tts-supported="ttsSupported"
+				@close="closeEasyVoiceSetup"
+				@select-voice="setSelectedVoice"
+				@open-advanced-test="handleNavigate('voice-test')"
 			/>
 			<DemoScreenshotButton
 				v-if="showDemoScreenshot"
