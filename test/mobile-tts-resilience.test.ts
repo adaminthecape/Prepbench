@@ -150,3 +150,97 @@ describe('splitTextIntoSpeechChunks', () => {
 		expect(chunks.join(' ')).toBe(text);
 	});
 });
+
+describe('TTS playback reliability', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		vi.resetModules();
+	});
+
+	it('does not pause or mute real playback when unlockAudioElement resolves late', async () => {
+		let resolveUnlockPlay = () => {};
+		const pause = vi.fn();
+
+		class FakeAudio {
+			src = '';
+			muted = false;
+			volume = 1;
+			currentTime = 0;
+			setAttribute = vi.fn();
+			pause = pause;
+			play = vi.fn(
+				() =>
+					new Promise<void>((resolve) => {
+						resolveUnlockPlay = resolve;
+					}),
+			);
+		}
+
+		vi.stubGlobal('Audio', FakeAudio);
+		const tts = await import('../frontend/src/services/tts.js');
+
+		const audio = tts.unlockAudioElement() as unknown as FakeAudio;
+		expect(audio.muted).toBe(true);
+
+		// Simulate real playback taking over before the silent unlock resolves
+		audio.src = 'blob:real-audio';
+		audio.muted = false;
+		resolveUnlockPlay();
+		await Promise.resolve();
+
+		expect(pause).not.toHaveBeenCalled();
+		expect(audio.muted).toBe(false);
+	});
+
+	it('strips Markdown syntax before speaking', async () => {
+		const { stripMarkdownForSpeech } = await import('../frontend/src/services/tts.js');
+		const input = '## Great answer!\n\nCan you explain **caching** with `Redis` and [CDN](https://example.com)?';
+		expect(stripMarkdownForSpeech(input)).toBe(
+			'Great answer! Can you explain caching with Redis and CDN?',
+		);
+	});
+
+	it('defers Web Speech speak() after cancel() to avoid Chromium silent drops', async () => {
+		vi.useFakeTimers();
+		const cancel = vi.fn();
+		const speak = vi.fn((u: { onend?: () => void }) => {
+			queueMicrotask(() => u.onend?.());
+		});
+
+		class FakeUtterance {
+			text: string;
+			rate = 1;
+			pitch = 1;
+			onend?: () => void;
+			onerror?: (e: unknown) => void;
+			constructor(text: string) {
+				this.text = text;
+			}
+		}
+
+		vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
+		vi.stubGlobal('window', {
+			speechSynthesis: {
+				speaking: true,
+				pending: false,
+				paused: false,
+				cancel,
+				speak,
+				resume: vi.fn(),
+				getVoices: vi.fn(() => []),
+			},
+		});
+
+		const tts = await import('../frontend/src/services/tts.js');
+		const promise = tts.speakText('Hello candidate.');
+
+		expect(cancel).toHaveBeenCalledTimes(1);
+		// Should not call speak() synchronously on the same tick as cancel()
+		expect(speak).not.toHaveBeenCalled();
+
+		await vi.advanceTimersByTimeAsync(60);
+		await promise;
+		expect(speak).toHaveBeenCalledTimes(1);
+	});
+});
