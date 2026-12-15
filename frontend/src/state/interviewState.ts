@@ -10,8 +10,11 @@ import {
 } from '@core/interview/index.js';
 import { downloadTextFile } from '@/services/fileTransfer.js';
 import { getAppService } from '@/services/tauriApp.js';
-import { speakText, stopSpeaking } from '@/services/tts.js';
+import { primeTtsAudioPlayback, speakWithVoice, stopSpeaking } from '@/services/tts.js';
 import { navigateTo } from '@/state/navigationState.js';
+import { setSelectedVoice, useVoiceState } from '@/state/voiceState.js';
+
+const { selectedVoice } = useVoiceState();
 
 interface InterviewState {
 	templates: InterviewTemplate[];
@@ -46,7 +49,12 @@ function speakLatestInterviewerTurn(session: InterviewSession): void {
 	if (!state.autoSpeak) return;
 	const lastTurn = session.turns[session.turns.length - 1];
 	if (lastTurn?.role === 'interviewer' && lastTurn.content.trim()) {
-		void speakText(lastTurn.content);
+		void speakWithVoice(lastTurn.content, selectedVoice.value, {
+			onVoiceFallback: (voiceId) => setSelectedVoice(voiceId),
+			onError: (msg) => {
+				state.error = msg;
+			},
+		});
 	}
 }
 
@@ -84,6 +92,9 @@ export async function startInterview(
 	options: Omit<StartInterviewOptions, 'onContentDelta'>,
 ): Promise<boolean> {
 	stopSpeaking();
+	if (state.autoSpeak) {
+		primeTtsAudioPlayback();
+	}
 	state.submitting = true;
 	state.streamingReply = '';
 	state.error = null;
@@ -135,6 +146,9 @@ export async function submitAnswer(answerText: string): Promise<boolean> {
 	const trimmed = answerText.trim();
 	if (!trimmed) return false;
 	stopSpeaking();
+	if (state.autoSpeak) {
+		primeTtsAudioPlayback();
+	}
 	state.submitting = true;
 	state.streamingReply = '';
 	state.error = null;
@@ -193,6 +207,9 @@ export async function retryLastMessage(): Promise<boolean> {
 	if (lastCandidateIdx === -1) return false;
 
 	stopSpeaking();
+	if (state.autoSpeak) {
+		primeTtsAudioPlayback();
+	}
 	state.submitting = true;
 	state.streamingReply = '';
 	state.error = null;
@@ -229,6 +246,9 @@ export async function retryLastMessage(): Promise<boolean> {
 export async function skipToNextQuestion(): Promise<boolean> {
 	if (!state.activeSession || state.submitting) return false;
 	stopSpeaking();
+	if (state.autoSpeak) {
+		primeTtsAudioPlayback();
+	}
 	state.submitting = true;
 	state.streamingReply = '';
 	state.error = null;
